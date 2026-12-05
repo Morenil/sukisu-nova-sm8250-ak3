@@ -1,0 +1,204 @@
+name: Build Kernel
+
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: 'device (munch / alioth / apollo / lmi)'
+        required: true
+        default: 'munch'
+      system:
+        description: 'target rom (MIUI / AOSP)'
+        required: true
+        default: 'MIUI'
+      susfs:
+        description: 'SUSFS mode (none / 240)'
+        required: true
+        default: '240'
+      mode:
+        description: 'build mode (full / quick)'
+        required: true
+        default: 'full'
+      localversion:
+        description: 'kernel localversion string'
+        required: false
+        default: '-perf-ge7d64d2c1baa'
+
+permissions:
+  contents: read
+
+env:
+  KERNEL_SOURCE: ${{ github.workspace }}/kernel_source
+  TOOLCHAIN_DIR: ${{ github.workspace }}/toolchain
+  BASE_REPO: Prslc-Team/kernel_xiaomi_sm8250
+  BASE_REF: main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Checkout build repo
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost || true
+          sudo apt-get clean
+          df -h /
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ca-certificates ccache cpio curl file flex \
+            git libelf-dev libssl-dev make ninja-build python3 python3-dev texinfo u-boot-tools \
+            xz-utils zlib1g-dev libncurses-dev wget zip tree jq
+
+      - name: Download kernel source
+        run: |
+          mkdir -p "$KERNEL_SOURCE"
+          curl -fL --retry 3 -o /tmp/kernel.tar.gz \
+            "https://codeload.github.com/${BASE_REPO}/tar.gz/refs/heads/${BASE_REF}"
+          tar -xzf /tmp/kernel.tar.gz -C "$KERNEL_SOURCE" --strip-components=1
+          ls "$KERNEL_SOURCE" | head
+          grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL) =' "$KERNEL_SOURCE/Makefile"
+
+      - name: Cache toolchain
+        id: cache-toolchain
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.TOOLCHAIN_DIR }}
+          key: toolchain-clang-r547379-gcc4.9-v1
+
+      - name: Download toolchain
+        if: steps.cache-toolchain.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$TOOLCHAIN_DIR/clang" "$TOOLCHAIN_DIR/gcc/gcc64" "$TOOLCHAIN_DIR/gcc/gcc32"
+          cd "$TOOLCHAIN_DIR/clang"
+          wget -q https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/clang-r547379.tar.gz -O clang.tar.gz
+          tar -xzf clang.tar.gz && rm clang.tar.gz
+          cd "$TOOLCHAIN_DIR/gcc/gcc64"
+          git init -q && git remote add origin https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git
+          git fetch -q --depth 1 origin && git checkout -q FETCH_HEAD
+          cd "$TOOLCHAIN_DIR/gcc/gcc32"
+          git init -q && git remote add origin https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9.git
+          git fetch -q --depth 1 origin && git checkout -q FETCH_HEAD
+
+      - name: Install SukiSU-Nova
+        run: |
+          cd "$KERNEL_SOURCE"
+          git clone --depth 1 -b builtin https://github.com/SukiSU-Nova/SukiSU-Nova.git KernelSU
+          ( cd KernelSU && git log -1 --format='SukiSU-Nova commit: %H %s' )
+          ln -sfn ../KernelSU/kernel drivers/kernelsu
+          grep -q 'kernelsu' drivers/Makefile || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
+          grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+          tail -3 drivers/Makefile
+          grep -n kernelsu drivers/Kconfig
+
+      - name: Apply SUSFS
+        if: ${{ github.event.inputs.susfs == '240' }}
+        run: |
+          cd "$KERNEL_SOURCE"
+          chmod +x "$GITHUB_WORKSPACE/susfs/apply.sh"
+          bash "$GITHUB_WORKSPACE/susfs/apply.sh" "$KERNEL_SOURCE"
+          echo '--- susfs files ---'
+          ls -l fs/susfs.c include/linux/susfs.h
+          grep -n 'SUSFS_VERSION' include/linux/susfs.h | head -3
+          grep -n 'susfs' fs/Makefile
+
+      - name: Configure
+        run: |
+          cd "$KERNEL_SOURCE"
+          export PATH="$TOOLCHAIN_DIR/clang/bin:$PATH"
+          MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 LLVM=1 LLVM_IAS=1 \
+            CROSS_COMPILE=$TOOLCHAIN_DIR/gcc/gcc64/bin/aarch64-linux-android- \
+            CROSS_COMPILE_COMPAT=$TOOLCHAIN_DIR/gcc/gcc32/bin/arm-linux-androideabi- \
+            CROSS_COMPILE_ARM32=$TOOLCHAIN_DIR/gcc/gcc32/bin/arm-linux-androideabi- \
+            CLANG_TRIPLE=aarch64-linux-gnu- LD=ld.lld HOSTLD=ld.lld KCFLAGS=-Wno-error O=out"
+          echo "MAKE_ARGS=$MAKE_ARGS" >> $GITHUB_ENV
+          make $MAKE_ARGS -j$(nproc) ${{ github.event.inputs.device }}_defconfig
+
+          # KSU / KPM
+          scripts/config --file out/.config -e KSU -d KPM -d KSU_DEBUG
+          if [ "${{ github.event.inputs.susfs }}" = "240" ]; then
+            scripts/config --file out/.config \
+              -e KSU_SUSFS \
+              -e KSU_SUSFS_SUS_PATH \
+              -e KSU_SUSFS_SUS_MOUNT \
+              -e KSU_SUSFS_SUS_KSTAT \
+              -e KSU_SUSFS_SPOOF_UNAME \
+              -e KSU_SUSFS_ENABLE_LOG \
+              -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+              -e KSU_SUSFS_OPEN_REDIRECT \
+              -e KSU_SUSFS_SUS_MAP \
+              -e KSU_SUSFS_PRIORITY_UID_FILTER \
+              -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
+          else
+            scripts/config --file out/.config -d KSU_SUSFS
+          fi
+
+          # common tuning
+          scripts/config --file out/.config \
+            -e KALLSYMS -e KALLSYMS_ALL -e TMPFS_XATTR -e TMPFS_POSIX_ACL \
+            -e OVERLAY_FS -e ZRAM -e ZSMALLOC -e SWAP -e ZSWAP \
+            -d MODULE_SIG -d MODULE_SIG_SHA512 -d MODULE_SIG_HASH
+
+          if [ "${{ github.event.inputs.system }}" = "MIUI" ]; then
+            scripts/config --file out/.config \
+              --set-str STATIC_USERMODEHELPER_PATH /system/bin/micd \
+              -e PERF_CRITICAL_RT_TASK -e SF_BINDER -e MIGT -e MIGT_ENERGY_MODEL \
+              -e MIHW -e PACKAGE_RUNTIME_INFO -e BINDER_OPT -e KPERFEVENTS -e MILLET \
+              -e PERF_HUMANTASK -d LTO_CLANG -e XIAOMI_MIUI -d MI_MEMORY_SYSFS \
+              -e TASK_DELAY_ACCT -e MIUI_ZRAM_MEMORY_TRACKING -e MI_FRAGMENTION \
+              -e PERF_HELPER -e BOOTUP_RECLAIM -e MI_RECLAIM -e RTMM
+          fi
+
+          # version string
+          scripts/config --file out/.config -d LOCALVERSION_AUTO --set-str LOCALVERSION "${{ github.event.inputs.localversion }}"
+          make $MAKE_ARGS olddefconfig
+          echo '--- key configs ---'
+          grep -E 'CONFIG_KSU|CONFIG_KPM|CONFIG_LOCALVERSION|CONFIG_LTO|CONFIG_XIAOMI_MIUI' out/.config | head -40
+          cat out/include/config/kernel.release 2>/dev/null || true
+
+      - name: Compile (quick)
+        if: ${{ github.event.inputs.mode == 'quick' }}
+        run: |
+          cd "$KERNEL_SOURCE"
+          export PATH="$TOOLCHAIN_DIR/clang/bin:$PATH"
+          set +e
+          make $MAKE_ARGS -j$(nproc) fs/ kernel/ mm/ security/selinux/ drivers/input/ 2>&1 | tee build.log
+          echo "exit_status=${PIPESTATUS[0]}"
+          grep -nE 'error:|Error [0-9]|undefined reference' build.log | head -60 || true
+
+      - name: Compile (full)
+        if: ${{ github.event.inputs.mode == 'full' }}
+        run: |
+          cd "$KERNEL_SOURCE"
+          export PATH="$TOOLCHAIN_DIR/clang/bin:$PATH"
+          set +e
+          make $MAKE_ARGS -j$(nproc) Image 2>&1 | tee build.log
+          rc=${PIPESTATUS[0]}
+          echo "exit_status=$rc"
+          if [ $rc -ne 0 ]; then
+            grep -nE 'error:|Error [0-9]' build.log | head -80
+            exit 1
+          fi
+          ls -lh out/arch/arm64/boot/Image
+          strings out/arch/arm64/boot/Image | grep -m3 'Linux version'
+
+      - name: Upload Image
+        if: ${{ github.event.inputs.mode == 'full' && success() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Image-${{ github.event.inputs.device }}-susfs-${{ github.event.inputs.susfs }}
+          path: ${{ env.KERNEL_SOURCE }}/out/arch/arm64/boot/Image
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: buildlog-${{ github.event.inputs.device }}-susfs-${{ github.event.inputs.susfs }}-${{ github.run_number }}
+          path: |
+            ${{ env.KERNEL_SOURCE }}/build.log
+            ${{ env.KERNEL_SOURCE }}/out/.config
+          if-no-files-found: warn
