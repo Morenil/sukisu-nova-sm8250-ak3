@@ -34,6 +34,8 @@ env:
   BASE_REPO: Morenil/APTKernel_android_xiaomi_sm8250
   BASE_REF: android17-aptusitu-new
   DEVICE: munch
+  VERSION_POLICY: ${{ github.event.inputs.version_policy || '4.19.157' }}
+  LOCALVERSION_SUFFIX: ${{ github.event.inputs.localversion || '-perf-ge7d64d2c1baa' }}
 
 jobs:
   build:
@@ -138,7 +140,7 @@ jobs:
           ls -la localversion* 2>/dev/null || true
           rm -f localversion* .version
 
-          if [ "${{ github.event.inputs.version_policy }}" = "4.19.157" ]; then
+          if [ "$VERSION_POLICY" = "4.19.157" ]; then
             sed -i 's/^SUBLEVEL = 325$/SUBLEVEL = 157/' Makefile
             echo "numeric version forced to $(grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL) =' Makefile | tr '\n' ' ')"
           fi
@@ -167,11 +169,11 @@ jobs:
             -e KALLSYMS -e KALLSYMS_ALL -e TMPFS_XATTR -e TMPFS_POSIX_ACL \
             -e OVERLAY_FS -e ZRAM -e ZSMALLOC -e SWAP -e ZSWAP \
             -d MODULE_SIG -d MODULE_SIG_SHA512 -d MODULE_SIG_HASH -d LTO_CLANG
-          scripts/config --file out/.config -d LOCALVERSION_AUTO --set-str LOCALVERSION "${{ github.event.inputs.localversion }}"
+          scripts/config --file out/.config -d LOCALVERSION_AUTO --set-str LOCALVERSION "$LOCALVERSION_SUFFIX"
           make $MAKE_ARGS olddefconfig
           echo '--- key configs ---'
           grep -E 'CONFIG_KSU|CONFIG_KPM|CONFIG_LOCALVERSION|CONFIG_LTO|CONFIG_BPF_SYSCALL' out/.config | head -40
-          cat out/include/config/kernel.release
+          cat out/include/config/kernel.release 2>/dev/null || true
 
       - name: Compile kernel
         run: |
