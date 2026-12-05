@@ -180,7 +180,7 @@ jobs:
           cd "$KERNEL_SOURCE"
           export PATH="$TOOLCHAIN_DIR/clang/bin:$PATH"
           set +e
-          make $MAKE_ARGS -j$(nproc) init/ 2>&1 | tail -3
+          make $MAKE_ARGS -j$(nproc) init/ security/selinux/ 2>&1 | tail -3
           make $MAKE_ARGS -j$(nproc) drivers/kernelsu/ 2>&1 | tee build.log
           echo "exit_status=${PIPESTATUS[0]}"
           grep -nE 'error:|Error [0-9]|undefined reference' build.log | head -80 || true
@@ -191,7 +191,7 @@ jobs:
           cd "$KERNEL_SOURCE"
           export PATH="$TOOLCHAIN_DIR/clang/bin:$PATH"
           set +e
-          make $MAKE_ARGS -j$(nproc) init/ 2>&1 | tail -3
+          make $MAKE_ARGS -j$(nproc) init/ security/selinux/ 2>&1 | tail -3
           make $MAKE_ARGS -j$(nproc) fs/ mm/ security/ block/ drivers/kernelsu/ 2>&1 | tee build.log
           echo "exit_status=${PIPESTATUS[0]}"
           grep -nE 'error:|Error [0-9]|undefined reference' build.log | head -80 || true
