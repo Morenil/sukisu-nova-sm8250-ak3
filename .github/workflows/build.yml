@@ -136,8 +136,9 @@ jobs:
       - name: Apply SUSFS 2.4.0 (strip in-tree 1.5.7, install 2.4.0)
         if: matrix.variant == 'nova240'
         run: |
+          node "$GITHUB_WORKSPACE/susfs/strip-1.5.7.js" "$KERNEL_SOURCE"
           cd "$KERNEL_SOURCE"
-          git apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/susfs-2.4.0-liyafe.patch"
+          patch -p1 --forward --no-backup-if-mismatch --fuzz=2 < "$GITHUB_WORKSPACE/susfs/susfs-2.4.0-liyafe-additions.patch"
           echo '--- sanity: 1.5.7 leftovers must be gone ---'
           if grep -rn 'INODE_STATE_SUS_PATH\|TASK_STRUCT_NON_ROOT_USER_APP_PROC\|susfs_task_state' \
                fs/dcache.c fs/namei.c fs/readdir.c fs/stat.c fs/statfs.c fs/notify/fdinfo.c fs/proc/fd.c; then
