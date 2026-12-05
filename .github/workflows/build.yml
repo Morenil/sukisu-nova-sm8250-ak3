@@ -53,7 +53,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq bc bison build-essential ccache cpio curl file flex \
             libelf-dev libssl-dev make ninja-build python3 python3-dev u-boot-tools \
-            xz-utils zlib1g-dev libncurses-dev wget zip tree jq patch unzip clang lld llvm
+            xz-utils zlib1g-dev libncurses-dev wget zip tree jq patch unzip clang lld llvm gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
 
       - name: Download kernel source
         run: |
@@ -70,17 +70,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.TOOLCHAIN_DIR }}
-          key: tc-gcc49-v6
+          key: tc-clang12-v7
 
       - name: Download gcc toolchain
         if: steps.cache-toolchain.outputs.cache-hit != 'true'
         run: |
           mkdir -p "$TOOLCHAIN_DIR"
-          clone() { git clone --depth 1 -q "$1" "$2" || { echo "clone failed $1"; exit 1; }; }
-          clone https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9 "$TOOLCHAIN_DIR/gcc64" &
-          clone https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9 "$TOOLCHAIN_DIR/gcc32" &
-          wait
-          clang --version | head -1
+          git clone --depth 1 -q https://github.com/LineageOS/android_prebuilts_clang_kernel_linux-x86_clang-r416183b "$TOOLCHAIN_DIR/clang"
+          "$TOOLCHAIN_DIR/clang/bin/clang" --version | head -2
+          aarch64-linux-gnu-as --version | head -1
 
       - name: Apply MIUI DTS panel patches
         run: |
@@ -122,12 +120,12 @@ jobs:
       - name: Configure
         run: |
           cd "$KERNEL_SOURCE"
-          export PATH="$TOOLCHAIN_DIR/gcc64/bin:$TOOLCHAIN_DIR/gcc32/bin:$PATH"
-          MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 LLVM=1 LLVM_IAS=1 \
-            CROSS_COMPILE=$TOOLCHAIN_DIR/gcc64/bin/aarch64-linux-android- \
-            CROSS_COMPILE_COMPAT=$TOOLCHAIN_DIR/gcc32/bin/arm-linux-androideabi- \
-            CROSS_COMPILE_ARM32=$TOOLCHAIN_DIR/gcc32/bin/arm-linux-androideabi- \
-            CLANG_TRIPLE=aarch64-linux-gnu- LD=ld.lld HOSTLD=ld.lld O=out"
+          export PATH="$TOOLCHAIN_DIR/clang/bin:$PATH"
+          MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 O=out CC=clang \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            CROSS_COMPILE_COMPAT=arm-linux-gnueabi- \
+            CLANG_TRIPLE=aarch64-linux-gnu-"
           echo "MAKE_ARGS=$MAKE_ARGS" >> $GITHUB_ENV
           echo "KCFLAGS=-Wno-error" >> $GITHUB_ENV
 
@@ -208,7 +206,7 @@ jobs:
       - name: Compile kernel
         run: |
           cd "$KERNEL_SOURCE"
-          export PATH="$TOOLCHAIN_DIR/gcc64/bin:$TOOLCHAIN_DIR/gcc32/bin:$PATH"
+          export PATH="$TOOLCHAIN_DIR/clang/bin:$PATH"
           set +e
           make $MAKE_ARGS -j$(nproc) Image 2>&1 | tee build.log
           rc=${PIPESTATUS[0]}
