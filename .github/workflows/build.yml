@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [nova, stock]
+        variant: [stock, nova240]
     steps:
       - name: Maximize build space
         uses: easimon/maximize-build-space@master
@@ -89,7 +89,7 @@ jobs:
       - name: Install KernelSU variant
         run: |
           cd "$KERNEL_SOURCE"
-          if [ "${{ matrix.variant }}" = "nova" ]; then
+          if [ "${{ matrix.variant }}" != "stock" ]; then
             git clone --depth 1 -b builtin -q https://github.com/SukiSU-Nova/SukiSU-Nova.git KernelSU
             ( cd KernelSU && git log -1 --format='SukiSU-Nova commit: %H %s' )
             ln -sfn ../KernelSU/kernel drivers/kernelsu
@@ -116,6 +116,15 @@ jobs:
             curl -LSs "https://github.com/liyafe1997/SukiSU-Ultra/raw/4ff14cf0051d04209c4abd5027d99d8e7780ef5b/kernel/setup.sh" | bash -s f4863b20cc8dc0f8cc67418980f022e43014b598
             grep -n kernelsu drivers/Makefile || true
           fi
+
+      - name: Apply SUSFS 2.4.0 (strip 1.5.7, install 2.4.0)
+        if: ${{ matrix.variant == 'nova240' }}
+        run: |
+          cd "$KERNEL_SOURCE"
+          patch -p1 --forward --no-backup-if-mismatch --fuzz=2 < "$GITHUB_WORKSPACE/susfs/susfs-2.4.0-liyafe.patch"
+          grep -m1 'SUSFS_VERSION' include/linux/susfs.h
+          grep -n 'obj-$(CONFIG_KSU_SUSFS)' fs/Makefile
+          grep -c 'susfs' fs/namei.c fs/namespace.c
 
       - name: Configure
         run: |
@@ -159,8 +168,19 @@ jobs:
             -e RTMM
 
           # ---- KernelSU ----
-          if [ "${{ matrix.variant }}" = "nova" ]; then
-            scripts/config --file out/.config -e KSU -d KSU_SUSFS -d KPM -d KSU_DEBUG
+          if [ "${{ matrix.variant }}" != "stock" ]; then
+            scripts/config --file out/.config -e KSU -d KPM -d KSU_DEBUG \
+              -e KSU_SUSFS \
+              -e KSU_SUSFS_SUS_PATH \
+              -e KSU_SUSFS_SUS_MOUNT \
+              -e KSU_SUSFS_SUS_KSTAT \
+              -e KSU_SUSFS_SPOOF_UNAME \
+              -e KSU_SUSFS_ENABLE_LOG \
+              -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+              -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+              -e KSU_SUSFS_OPEN_REDIRECT \
+              -e KSU_SUSFS_SUS_MAP \
+              -e KSU_SUSFS_PRIORITY_UID_FILTER
           else
             scripts/config --file out/.config \
               -e KSU \
@@ -221,8 +241,10 @@ jobs:
       - name: Verify build flags
         run: |
           cd "$KERNEL_SOURCE"
-          if [ "${{ matrix.variant }}" = "nova" ]; then
+          if [ "${{ matrix.variant }}" != "stock" ]; then
             grep -q 'KPM is disabled' build.log || { echo 'ERROR: KPM enabled'; exit 1; }
+            grep -q 'using SUSFS_INLINE_HOOK' build.log || { echo 'ERROR: not inline hook'; exit 1; }
+            grep -q 'SUSFS_VERSION: v2.4.0' build.log || { echo 'ERROR: susfs version'; exit 1; }
             grep -q 'KERNEL_TYPE: Non-GKI' build.log || { echo 'ERROR: not non-GKI'; exit 1; }
           fi
           echo '--- banners ---'
@@ -243,7 +265,7 @@ jobs:
           chmod 644 "$AK3/kernels/Image"
 
           SUFFIX=""
-          [ "${{ matrix.variant }}" = "nova" ] && SUFFIX="-Nova"
+          [ "${{ matrix.variant }}" = "nova240" ] && SUFFIX="-Nova240"
           ZIP="Kernel_MIUI_${DEVICE}${SUFFIX}_${KREL}_AK3.zip"
           rm -f "$GITHUB_WORKSPACE/$ZIP" "$GITHUB_WORKSPACE/$ZIP.sha256"
           ( cd "$AK3" && zip -r -X "$GITHUB_WORKSPACE/$ZIP" . -x '.*' >/dev/null )
