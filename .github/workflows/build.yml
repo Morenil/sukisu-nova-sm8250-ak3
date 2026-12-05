@@ -12,7 +12,7 @@ on:
         required: true
         default: 'MIUI'
       mode:
-        description: 'build mode (full / quick)'
+        description: 'build mode (full / quick / nova)'
         required: true
         default: 'full'
       localversion:
@@ -92,7 +92,6 @@ jobs:
           tail -3 drivers/Makefile
           grep -n kernelsu drivers/Kconfig
 
-          # --- 4.19 compatibility: headers that only exist on newer kernels ---
           KINC=KernelSU/kernel/kernel_includes.h
           if grep -q '^#include <linux/static_call.h>$' "$KINC"; then
             sed -i 's|^#include <linux/static_call.h>$|#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n#include <linux/static_call.h>\n#endif|' "$KINC"
@@ -102,24 +101,16 @@ jobs:
             sed -i 's|^#include <linux/hex.h>$|#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0)\n#include <linux/hex.h>\n#endif|' "$KINC"
             echo "patched hex.h include"
           fi
-          grep -n -B1 -A1 'static_call.h\|hex.h' "$KINC"
-
-          # 4.19 shims: strncpy_from_user_nofault (5.8+) and access_ok() arity (5.0+)
           if ! grep -q 'KSU_COMPAT_NOFAULT_STRNCPY' "$KINC"; then
-            cat >> "$KINC" <<'EOF'
-
-/* ---- 4.19 non-GKI compatibility shims (added at build time) ---- */
-#if !defined(KSU_HAS_STRNCPY_FROM_USER_NOFAULT)
-static inline long ksu_compat_nofault_strncpy(void *dst, const void __user *src, long count)
-{
-	return strncpy_from_user(dst, src, count);
-}
-#define strncpy_from_user_nofault ksu_compat_nofault_strncpy
-#endif
-#define KSU_COMPAT_NOFAULT_STRNCPY 1
-EOF
+            printf '\n/* ---- 4.19 non-GKI compatibility shims (added at build time) ---- */\n' >> "$KINC"
+            printf '#if !defined(KSU_HAS_STRNCPY_FROM_USER_NOFAULT)\n' >> "$KINC"
+            printf 'static inline long ksu_compat_nofault_strncpy(void *dst, const void __user *src, long count)\n' >> "$KINC"
+            printf '{\n\treturn strncpy_from_user(dst, src, count);\n}\n' >> "$KINC"
+            printf '#define strncpy_from_user_nofault ksu_compat_nofault_strncpy\n' >> "$KINC"
+            printf '#endif\n#define KSU_COMPAT_NOFAULT_STRNCPY 1\n' >> "$KINC"
           fi
           sed -i 's|if (!access_ok(u64_to_user_ptr(cmd.result_code), sizeof(result))) return -EFAULT;|if (!access_ok(VERIFY_WRITE, u64_to_user_ptr(cmd.result_code), sizeof(result))) return -EFAULT;|' KernelSU/kernel/extension/kpm/kpm.c
+          tail -12 "$KINC"
           grep -n 'access_ok' KernelSU/kernel/extension/kpm/kpm.c || true
 
       - name: Apply SUSFS ${{ matrix.susfs }}
@@ -183,6 +174,17 @@ EOF
           grep -E 'CONFIG_KSU|CONFIG_KPM|CONFIG_LOCALVERSION|CONFIG_LTO|CONFIG_XIAOMI_MIUI' out/.config | head -40
           cat out/include/config/kernel.release 2>/dev/null || true
 
+      - name: Compile (nova only)
+        if: ${{ github.event.inputs.mode == 'nova' }}
+        run: |
+          cd "$KERNEL_SOURCE"
+          export PATH="$TOOLCHAIN_DIR/clang/bin:$PATH"
+          set +e
+          make $MAKE_ARGS -j$(nproc) init/ 2>&1 | tail -3
+          make $MAKE_ARGS -j$(nproc) drivers/kernelsu/ 2>&1 | tee build.log
+          echo "exit_status=${PIPESTATUS[0]}"
+          grep -nE 'error:|Error [0-9]|undefined reference' build.log | head -80 || true
+
       - name: Compile (quick)
         if: ${{ github.event.inputs.mode == 'quick' }}
         run: |
@@ -190,7 +192,7 @@ EOF
           export PATH="$TOOLCHAIN_DIR/clang/bin:$PATH"
           set +e
           make $MAKE_ARGS -j$(nproc) init/ 2>&1 | tail -3
-          make $MAKE_ARGS -j$(nproc) drivers/kernelsu/ 2>&1 | tee build.log
+          make $MAKE_ARGS -j$(nproc) fs/ mm/ security/ block/ drivers/kernelsu/ 2>&1 | tee build.log
           echo "exit_status=${PIPESTATUS[0]}"
           grep -nE 'error:|Error [0-9]|undefined reference' build.log | head -80 || true
 
