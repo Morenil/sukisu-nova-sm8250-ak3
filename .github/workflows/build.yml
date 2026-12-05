@@ -36,7 +36,7 @@ env:
   # 与 ROM 里厂商 .ko 的 vermagic 完全一致，不能改。
   # 末尾的 '+' 是因为原构建树是 dirty 的（setlocalversion 会补 '+'），
   # 我们用 tarball 构建没有 git，所以直接把 '+' 写进 LOCALVERSION。
-  LOCALVERSION_SUFFIX: '-20260714-f99dda94-perf+'
+  LOCALVERSION_SUFFIX: '-perf-f99dda94'
 
 jobs:
   build:
