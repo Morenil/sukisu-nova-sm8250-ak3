@@ -92,6 +92,18 @@ jobs:
           tail -3 drivers/Makefile
           grep -n kernelsu drivers/Kconfig
 
+          # --- 4.19 compatibility: headers that only exist on newer kernels ---
+          KINC=KernelSU/kernel/kernel_includes.h
+          if grep -q '^#include <linux/static_call.h>$' "$KINC"; then
+            sed -i 's|^#include <linux/static_call.h>$|#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n#include <linux/static_call.h>\n#endif|' "$KINC"
+            echo "patched static_call.h include"
+          fi
+          if grep -q '^#include <linux/hex.h>$' "$KINC"; then
+            sed -i 's|^#include <linux/hex.h>$|#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0)\n#include <linux/hex.h>\n#endif|' "$KINC"
+            echo "patched hex.h include"
+          fi
+          grep -n -B1 -A1 'static_call.h\|hex.h' "$KINC"
+
       - name: Apply SUSFS ${{ matrix.susfs }}
         if: ${{ matrix.susfs == '240' }}
         run: |
@@ -159,7 +171,7 @@ jobs:
           cd "$KERNEL_SOURCE"
           export PATH="$TOOLCHAIN_DIR/clang/bin:$PATH"
           set +e
-          make $MAKE_ARGS -j$(nproc) fs/ kernel/ mm/ security/selinux/ block/ drivers/input/ 2>&1 | tee build.log
+          make $MAKE_ARGS -j$(nproc) fs/ kernel/ mm/ security/ block/ drivers/kernelsu/ drivers/input/ 2>&1 | tee build.log
           echo "exit_status=${PIPESTATUS[0]}"
           grep -nE 'error:|Error [0-9]|undefined reference' build.log | head -80 || true
 
