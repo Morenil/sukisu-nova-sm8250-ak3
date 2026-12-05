@@ -22,8 +22,10 @@ permissions:
   contents: write
 
 concurrency:
-  group: build-munch-${{ github.ref }}
-  cancel-in-progress: true
+  # 注意：用 run_id 隔开，避免另一个并行会话 dispatch 时把正在跑的构建取消掉。
+  # 同一个 run 内部不需要互斥；重复触发的构建互不干扰更安全。
+  group: build-munch-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 env:
   KERNEL_SOURCE: ${{ github.workspace }}/kernel_source
