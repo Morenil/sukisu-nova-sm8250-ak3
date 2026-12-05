@@ -129,16 +129,21 @@ jobs:
 
       # 把仓库里自带的 SUSFS v1.5.7 集成（含 fs/ 各 hook、kallsyms hook）整段替换成 v2.4.0。
       # 补丁由 liyafe 原始树逐文件 diff 生成，自带 1.5.7 的剥离（strip）与 2.4.0 的安装。
+      # 注意：必须用 `git apply`，GNU patch 会静默跳过 fs/dcache.c 那一段
+      # （1.5.7 的 INODE_STATE_SUS_PATH 残留会导致 fs/dcache.c 编译失败）。
       - name: Apply SUSFS 2.4.0 (strip in-tree 1.5.7, install 2.4.0)
         if: matrix.variant == 'nova240'
         run: |
           cd "$KERNEL_SOURCE"
-          patch -p1 --forward --no-backup-if-mismatch --fuzz=2 < "$GITHUB_WORKSPACE/susfs/susfs-2.4.0-liyafe.patch"
+          git apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/susfs-2.4.0-liyafe.patch"
+          echo '--- sanity: 1.5.7 leftovers must be gone ---'
+          if grep -rn 'INODE_STATE_SUS_PATH\|TASK_STRUCT_NON_ROOT_USER_APP_PROC\|susfs_task_state' \
+               fs/dcache.c fs/namei.c fs/readdir.c fs/stat.c fs/statfs.c fs/notify/fdinfo.c fs/proc/fd.c; then
+            echo 'ERROR: 1.5.7 leftovers still present'; exit 1
+          fi
           echo '--- susfs version ---'
           grep -m1 'SUSFS_VERSION' include/linux/susfs.h
           grep -n 'obj-$(CONFIG_KSU_SUSFS)' fs/Makefile
-          echo '--- 1.5.7 leftovers (should be none) ---'
-          grep -rn 'SUSFS_VERSION.*1\.5\|SUSFS_VERSION.*v1\.5' include/linux/susfs.h fs/susfs.c || true
           grep -c 'susfs' fs/namei.c fs/namespace.c
 
       - name: Configure
