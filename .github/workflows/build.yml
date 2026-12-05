@@ -38,6 +38,17 @@ jobs:
       matrix:
         susfs: ['none', '240']
     steps:
+      - name: Maximize build space
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 8192
+          temp-reserve-mb: 2048
+          swap-size-mb: 8192
+          remove-dotnet: "true"
+          remove-android: "true"
+          remove-haskell: "true"
+          remove-codeql: "true"
+
       - name: Checkout build repo
         uses: actions/checkout@v4
 
@@ -60,7 +71,9 @@ jobs:
           curl -fL --retry 3 -o /tmp/kernel.tar.gz \
             "https://codeload.github.com/${BASE_REPO}/tar.gz/refs/heads/${BASE_REF}"
           tar -xzf /tmp/kernel.tar.gz -C "$KERNEL_SOURCE" --strip-components=1
+          rm -f /tmp/kernel.tar.gz
           grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL) =' "$KERNEL_SOURCE/Makefile"
+          df -h /
 
       - name: Cache toolchain
         id: cache-toolchain
