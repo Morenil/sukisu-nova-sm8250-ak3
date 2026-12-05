@@ -22,8 +22,7 @@ permissions:
   contents: write
 
 concurrency:
-  # 注意：用 run_id 隔开，避免另一个并行会话 dispatch 时把正在跑的构建取消掉。
-  # 同一个 run 内部不需要互斥；重复触发的构建互不干扰更安全。
+  # 用 run_id 隔开：另一个并行会话 dispatch 时不要取消正在跑的构建
   group: build-munch-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: false
 
@@ -36,7 +35,7 @@ env:
   # 与 ROM 里厂商 .ko 的 vermagic 完全一致，不能改。
   # 末尾的 '+' 是因为原构建树是 dirty 的（setlocalversion 会补 '+'），
   # 我们用 tarball 构建没有 git，所以直接把 '+' 写进 LOCALVERSION。
-  LOCALVERSION_SUFFIX: '-perf-f99dda94'
+  LOCALVERSION_SUFFIX: '-20260714-f99dda94-perf+'
 
 jobs:
   build:
@@ -101,22 +100,6 @@ jobs:
           bash "$GITHUB_WORKSPACE/miui/patch-dts.sh" "$KERNEL_SOURCE"
           grep -c '1537\|1544\|mi,mdss-dsi-pan-enable-smart-fps' "$KERNEL_SOURCE"/arch/arm64/boot/dts/vendor/qcom/dsi-panel-j1s-42-02-0a-dsc-cmd.dtsi || true
 
-      - name: Apply SUSFS 2.4.0 (strip in-tree 1.5.7, install 2.4.0)
-        if: matrix.variant == 'nova240'
-        run: |
-          node "$GITHUB_WORKSPACE/susfs/strip-1.5.7.js" "$KERNEL_SOURCE"
-          cd "$KERNEL_SOURCE"
-          patch -p1 --forward --no-backup-if-mismatch --fuzz=2 < "$GITHUB_WORKSPACE/susfs/susfs-2.4.0-liyafe-additions.patch"
-          echo '--- sanity: 1.5.7 leftovers must be gone ---'
-          if grep -rn 'INODE_STATE_SUS_PATH\|TASK_STRUCT_NON_ROOT_USER_APP_PROC\|susfs_task_state' \
-               fs/dcache.c fs/namei.c fs/readdir.c fs/stat.c fs/statfs.c fs/notify/fdinfo.c fs/proc/fd.c; then
-            echo 'ERROR: 1.5.7 leftovers still present'; exit 1
-          fi
-          echo '--- susfs version ---'
-          grep -m1 'SUSFS_VERSION' include/linux/susfs.h
-          grep -n 'obj-$(CONFIG_KSU_SUSFS)' fs/Makefile
-          grep -c 'susfs' fs/namei.c fs/namespace.c
-
       - name: Install SukiSU-Nova (builtin)
         if: matrix.variant == 'nova240'
         run: |
@@ -149,6 +132,25 @@ jobs:
       # 补丁由 liyafe 原始树逐文件 diff 生成，自带 1.5.7 的剥离（strip）与 2.4.0 的安装。
       # 注意：必须用 `git apply`，GNU patch 会静默跳过 fs/dcache.c 那一段
       # （1.5.7 的 INODE_STATE_SUS_PATH 残留会导致 fs/dcache.c 编译失败）。
+      - name: Apply SUSFS 2.4.0 (strip in-tree 1.5.7, install 2.4.0)
+        if: matrix.variant == 'nova240'
+        run: |
+          cd "$KERNEL_SOURCE"
+          # kernel_source 位于 actions/checkout 的工作树里；父仓库的 .git 会让
+          # `git apply` 把补丁路径解析到仓库根，对每个文件静默 "Skipped patch"（退出码仍是 0）。
+          # 构建不需要这个 .git，删掉即可；顺带避免 setlocalversion 因 dirty 多拼一个 "+"。
+          rm -rf "$GITHUB_WORKSPACE/.git"
+          git apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/susfs-2.4.0-liyafe.patch"
+          echo '--- sanity: 1.5.7 leftovers must be gone ---'
+          if grep -rn 'INODE_STATE_SUS_PATH\|TASK_STRUCT_NON_ROOT_USER_APP_PROC\|susfs_task_state' \
+               fs/dcache.c fs/namei.c fs/readdir.c fs/stat.c fs/statfs.c fs/notify/fdinfo.c fs/proc/fd.c; then
+            echo 'ERROR: 1.5.7 leftovers still present'; exit 1
+          fi
+          echo '--- susfs version ---'
+          grep -m1 'SUSFS_VERSION' include/linux/susfs.h
+          grep -n 'obj-$(CONFIG_KSU_SUSFS)' fs/Makefile
+          grep -c 'susfs' fs/namei.c fs/namespace.c
+
       - name: Configure
         run: |
           cd "$KERNEL_SOURCE"
@@ -249,7 +251,8 @@ jobs:
           cd "$KERNEL_SOURCE"
           KREL=$(strings out/arch/arm64/boot/Image | grep -m1 -o 'Linux version [^ ]*' | awk '{print $3}')
           echo "KERNEL_RELEASE=$KREL" >> $GITHUB_ENV
-          echo "$KREL" | grep -q -- "$LOCALVERSION_SUFFIX" || { echo "ERROR: localversion mismatch: $KREL"; exit 1; }
+          EXPECTED="4.19.325${LOCALVERSION_SUFFIX}"
+          [ "$KREL" = "$EXPECTED" ] || { echo "ERROR: version mismatch: got '$KREL' expected '$EXPECTED'"; exit 1; }
           if [ "${{ matrix.variant }}" = "nova240" ]; then
             grep -q 'KPM is disabled' build.log || { echo 'ERROR: KPM enabled'; exit 1; }
             grep -q 'using SUSFS_INLINE_HOOK' build.log || { echo 'ERROR: not SUSFS inline hook'; exit 1; }
