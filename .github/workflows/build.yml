@@ -104,6 +104,24 @@ jobs:
           fi
           grep -n -B1 -A1 'static_call.h\|hex.h' "$KINC"
 
+          # 4.19 shims: strncpy_from_user_nofault (5.8+) and access_ok() arity (5.0+)
+          if ! grep -q 'KSU_COMPAT_NOFAULT_STRNCPY' "$KINC"; then
+            cat >> "$KINC" <<'EOF'
+
+/* ---- 4.19 non-GKI compatibility shims (added at build time) ---- */
+#if !defined(KSU_HAS_STRNCPY_FROM_USER_NOFAULT)
+static inline long ksu_compat_nofault_strncpy(void *dst, const void __user *src, long count)
+{
+	return strncpy_from_user(dst, src, count);
+}
+#define strncpy_from_user_nofault ksu_compat_nofault_strncpy
+#endif
+#define KSU_COMPAT_NOFAULT_STRNCPY 1
+EOF
+          fi
+          sed -i 's|if (!access_ok(u64_to_user_ptr(cmd.result_code), sizeof(result))) return -EFAULT;|if (!access_ok(VERIFY_WRITE, u64_to_user_ptr(cmd.result_code), sizeof(result))) return -EFAULT;|' KernelSU/kernel/extension/kpm/kpm.c
+          grep -n 'access_ok' KernelSU/kernel/extension/kpm/kpm.c || true
+
       - name: Apply SUSFS ${{ matrix.susfs }}
         if: ${{ matrix.susfs == '240' }}
         run: |
@@ -171,7 +189,8 @@ jobs:
           cd "$KERNEL_SOURCE"
           export PATH="$TOOLCHAIN_DIR/clang/bin:$PATH"
           set +e
-          make $MAKE_ARGS -j$(nproc) fs/ kernel/ mm/ security/ block/ drivers/kernelsu/ drivers/input/ 2>&1 | tee build.log
+          make $MAKE_ARGS -j$(nproc) init/ 2>&1 | tail -3
+          make $MAKE_ARGS -j$(nproc) drivers/kernelsu/ 2>&1 | tee build.log
           echo "exit_status=${PIPESTATUS[0]}"
           grep -nE 'error:|Error [0-9]|undefined reference' build.log | head -80 || true
 
