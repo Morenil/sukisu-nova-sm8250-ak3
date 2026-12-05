@@ -143,6 +143,10 @@ jobs:
           echo "MAKE_ARGS=$MAKE_ARGS" >> $GITHUB_ENV
           echo "KCFLAGS=-Wno-error -I$KERNEL_SOURCE/techpack/audio/asoc/codecs/tfa98xx/inc" >> $GITHUB_ENV
 
+          # drop stray localversion* marker files so the release string is exactly what we set
+          ls -la localversion* 2>/dev/null || true
+          rm -f localversion* .version
+
           if [ "${{ github.event.inputs.version_policy }}" = "4.19.157" ]; then
             sed -i 's/^SUBLEVEL = 325$/SUBLEVEL = 157/' Makefile
             echo "numeric version forced to $(grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL) =' Makefile | tr '\n' ' ')"
