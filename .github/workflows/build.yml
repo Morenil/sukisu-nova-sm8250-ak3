@@ -271,14 +271,16 @@ jobs:
         run: |
           cd "$KERNEL_SOURCE"
           KREL=$(strings out/arch/arm64/boot/Image | grep -m1 -o 'Linux version [^ ]*' | awk '{print $3}')
-          AK3="$GITHUB_WORKSPACE/ak3"
+          # 用 AstideLabs 的 AK3 结构：kernels/miui/{Image,dtb,dtbo.img} + flash_generic dtbo
+          AK3="$GITHUB_WORKSPACE/ak3v2"
 
           chmod 755 "$AK3/META-INF/com/google/android/update-binary"
           chmod 755 "$AK3"/tools/*
-          chmod 644 "$AK3/anykernel.sh"
-          mkdir -p "$AK3/kernels"
-          cp out/arch/arm64/boot/Image "$AK3/kernels/Image"
-          chmod 644 "$AK3/kernels/Image"
+          chmod 755 "$AK3/anykernel.sh"
+          mkdir -p "$AK3/kernels/miui"
+          cp out/arch/arm64/boot/Image "$AK3/kernels/miui/Image"
+          chmod 644 "$AK3/kernels/miui/Image"
+          ls -l "$AK3/kernels/miui"
 
           case "${{ matrix.variant }}" in
             nova240) SUFFIX="-Nova240" ;;
@@ -286,14 +288,13 @@ jobs:
           esac
           ZIP="Kernel_MIUI_${DEVICE}${SUFFIX}_${KREL}_AK3.zip"
           rm -f "$GITHUB_WORKSPACE/$ZIP" "$GITHUB_WORKSPACE/$ZIP.sha256"
-          ( cd "$AK3" && zip -r -X "$GITHUB_WORKSPACE/$ZIP" . -x '.*' >/dev/null )
+          ( cd "$AK3" && zip -r -X "$GITHUB_WORKSPACE/$ZIP" . >/dev/null )
           cd "$GITHUB_WORKSPACE"
           ls -lh "$ZIP"
-          unzip -l "$ZIP" | tail -5
+          unzip -l "$ZIP" | tail -8
           sha256sum "$ZIP" > "$ZIP.sha256"
           cat "$ZIP.sha256"
           cp "$KERNEL_SOURCE/out/.config" "$GITHUB_WORKSPACE/config-${{ matrix.variant }}.txt"
-
       - name: Upload AK3 artifact
         uses: actions/upload-artifact@v4
         with:
