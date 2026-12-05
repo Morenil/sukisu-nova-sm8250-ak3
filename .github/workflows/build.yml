@@ -101,6 +101,22 @@ jobs:
           bash "$GITHUB_WORKSPACE/miui/patch-dts.sh" "$KERNEL_SOURCE"
           grep -c '1537\|1544\|mi,mdss-dsi-pan-enable-smart-fps' "$KERNEL_SOURCE"/arch/arm64/boot/dts/vendor/qcom/dsi-panel-j1s-42-02-0a-dsc-cmd.dtsi || true
 
+      - name: Apply SUSFS 2.4.0 (strip in-tree 1.5.7, install 2.4.0)
+        if: matrix.variant == 'nova240'
+        run: |
+          node "$GITHUB_WORKSPACE/susfs/strip-1.5.7.js" "$KERNEL_SOURCE"
+          cd "$KERNEL_SOURCE"
+          patch -p1 --forward --no-backup-if-mismatch --fuzz=2 < "$GITHUB_WORKSPACE/susfs/susfs-2.4.0-liyafe-additions.patch"
+          echo '--- sanity: 1.5.7 leftovers must be gone ---'
+          if grep -rn 'INODE_STATE_SUS_PATH\|TASK_STRUCT_NON_ROOT_USER_APP_PROC\|susfs_task_state' \
+               fs/dcache.c fs/namei.c fs/readdir.c fs/stat.c fs/statfs.c fs/notify/fdinfo.c fs/proc/fd.c; then
+            echo 'ERROR: 1.5.7 leftovers still present'; exit 1
+          fi
+          echo '--- susfs version ---'
+          grep -m1 'SUSFS_VERSION' include/linux/susfs.h
+          grep -n 'obj-$(CONFIG_KSU_SUSFS)' fs/Makefile
+          grep -c 'susfs' fs/namei.c fs/namespace.c
+
       - name: Install SukiSU-Nova (builtin)
         if: matrix.variant == 'nova240'
         run: |
@@ -133,22 +149,6 @@ jobs:
       # 补丁由 liyafe 原始树逐文件 diff 生成，自带 1.5.7 的剥离（strip）与 2.4.0 的安装。
       # 注意：必须用 `git apply`，GNU patch 会静默跳过 fs/dcache.c 那一段
       # （1.5.7 的 INODE_STATE_SUS_PATH 残留会导致 fs/dcache.c 编译失败）。
-      - name: Apply SUSFS 2.4.0 (strip in-tree 1.5.7, install 2.4.0)
-        if: matrix.variant == 'nova240'
-        run: |
-          node "$GITHUB_WORKSPACE/susfs/strip-1.5.7.js" "$KERNEL_SOURCE"
-          cd "$KERNEL_SOURCE"
-          patch -p1 --forward --no-backup-if-mismatch --fuzz=2 < "$GITHUB_WORKSPACE/susfs/susfs-2.4.0-liyafe-additions.patch"
-          echo '--- sanity: 1.5.7 leftovers must be gone ---'
-          if grep -rn 'INODE_STATE_SUS_PATH\|TASK_STRUCT_NON_ROOT_USER_APP_PROC\|susfs_task_state' \
-               fs/dcache.c fs/namei.c fs/readdir.c fs/stat.c fs/statfs.c fs/notify/fdinfo.c fs/proc/fd.c; then
-            echo 'ERROR: 1.5.7 leftovers still present'; exit 1
-          fi
-          echo '--- susfs version ---'
-          grep -m1 'SUSFS_VERSION' include/linux/susfs.h
-          grep -n 'obj-$(CONFIG_KSU_SUSFS)' fs/Makefile
-          grep -c 'susfs' fs/namei.c fs/namespace.c
-
       - name: Configure
         run: |
           cd "$KERNEL_SOURCE"
