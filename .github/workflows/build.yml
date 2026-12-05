@@ -129,7 +129,7 @@ jobs:
             CROSS_COMPILE_ARM32=$TOOLCHAIN_DIR/gcc32/bin/arm-linux-androideabi- \
             CLANG_TRIPLE=aarch64-linux-gnu- LD=ld.lld HOSTLD=ld.lld O=out"
           echo "MAKE_ARGS=$MAKE_ARGS" >> $GITHUB_ENV
-          echo "KCFLAGS=-Wno-error -I$KERNEL_SOURCE/techpack/audio/asoc/codecs/tfa98xx/inc" >> $GITHUB_ENV
+          echo "KCFLAGS=-Wno-error" >> $GITHUB_ENV
 
           make $MAKE_ARGS -j$(nproc) ${DEVICE}_defconfig
 
@@ -189,6 +189,21 @@ jobs:
           make $MAKE_ARGS olddefconfig
           echo '--- key configs ---'
           grep -E 'CONFIG_KSU|CONFIG_KPM|CONFIG_MILLET|CONFIG_MIGT|CONFIG_XIAOMI_MIUI|CONFIG_MI_RECLAIM|CONFIG_LOCALVERSION|CONFIG_LTO' out/.config | head -40
+
+      - name: Fix codec config.h lookups
+        run: |
+          cd "$KERNEL_SOURCE"
+          # tfa98xx/tfa9874 等 codec 的 src/*.c 里 #include "config.h"，但文件只在 ../inc/ 下。
+          # 全局 -I 会让两个 codec 抢同一个 config.h，所以逐个复制到自己目录。
+          n=0
+          for d in techpack/audio/asoc/codecs/*/; do
+            if [ -f "$d/inc/config.h" ] && [ -d "$d/src" ] && [ ! -f "$d/src/config.h" ]; then
+              cp "$d/inc/config.h" "$d/src/config.h"
+              echo "  config.h -> $d/src/"
+              n=$((n+1))
+            fi
+          done
+          echo "copied $n codec config.h files"
 
       - name: Compile kernel
         run: |
