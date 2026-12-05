@@ -7,10 +7,6 @@ on:
         description: 'device (munch / alioth / apollo / lmi)'
         required: true
         default: 'munch'
-      system:
-        description: 'target rom (MIUI / AOSP)'
-        required: true
-        default: 'MIUI'
       mode:
         description: 'build mode (full / quick / nova)'
         required: true
@@ -19,6 +15,10 @@ on:
         description: 'kernel localversion string'
         required: false
         default: '-perf-ge7d64d2c1baa'
+      version_policy:
+        description: 'kernel numeric version: keep / 4.19.157'
+        required: true
+        default: 'keep'
 
 permissions:
   contents: read
@@ -26,8 +26,8 @@ permissions:
 env:
   KERNEL_SOURCE: ${{ github.workspace }}/kernel_source
   TOOLCHAIN_DIR: ${{ github.workspace }}/toolchain
-  BASE_REPO: Prslc-Team/kernel_xiaomi_sm8250
-  BASE_REF: main
+  BASE_REPO: Morenil/APTKernel_android_xiaomi_sm8250
+  BASE_REF: android17-aptusitu-new
 
 jobs:
   build:
@@ -67,7 +67,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.TOOLCHAIN_DIR }}
-          key: tc-clang-r416183b-gcc49-v2
+          key: tc-clang-r416183b-gcc49-v3
 
       - name: Download toolchain (parallel)
         if: steps.cache-toolchain.outputs.cache-hit != 'true'
@@ -78,7 +78,6 @@ jobs:
           clone https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9 "$TOOLCHAIN_DIR/gcc64" &
           clone https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_arm_arm-linux-androideabi-4.9 "$TOOLCHAIN_DIR/gcc32" &
           wait
-          ls "$TOOLCHAIN_DIR"
           "$TOOLCHAIN_DIR/clang/bin/clang" --version | head -1
 
       - name: Install SukiSU-Nova
@@ -95,11 +94,9 @@ jobs:
           KINC=KernelSU/kernel/kernel_includes.h
           if grep -q '^#include <linux/static_call.h>$' "$KINC"; then
             sed -i 's|^#include <linux/static_call.h>$|#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n#include <linux/static_call.h>\n#endif|' "$KINC"
-            echo "patched static_call.h include"
           fi
           if grep -q '^#include <linux/hex.h>$' "$KINC"; then
             sed -i 's|^#include <linux/hex.h>$|#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0)\n#include <linux/hex.h>\n#endif|' "$KINC"
-            echo "patched hex.h include"
           fi
           if ! grep -q 'KSU_COMPAT_NOFAULT_STRNCPY' "$KINC"; then
             printf '\n/* ---- 4.19 non-GKI compatibility shims (added at build time) ---- */\n' >> "$KINC"
@@ -110,7 +107,6 @@ jobs:
             printf '#endif\n#define KSU_COMPAT_NOFAULT_STRNCPY 1\n' >> "$KINC"
           fi
           sed -i 's|if (!access_ok(u64_to_user_ptr(cmd.result_code), sizeof(result))) return -EFAULT;|if (!access_ok(VERIFY_WRITE, u64_to_user_ptr(cmd.result_code), sizeof(result))) return -EFAULT;|' KernelSU/kernel/extension/kpm/kpm.c
-          tail -12 "$KINC"
           grep -n 'access_ok' KernelSU/kernel/extension/kpm/kpm.c || true
 
       - name: Apply SUSFS ${{ matrix.susfs }}
@@ -118,7 +114,6 @@ jobs:
         run: |
           cd "$KERNEL_SOURCE"
           bash "$GITHUB_WORKSPACE/susfs/apply.sh" "$KERNEL_SOURCE"
-          echo '--- susfs artifacts ---'
           ls -l fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h
           grep -n 'SUSFS_VERSION' include/linux/susfs.h | head -3
           grep -n 'susfs' fs/Makefile
@@ -133,7 +128,18 @@ jobs:
             CROSS_COMPILE_ARM32=$TOOLCHAIN_DIR/gcc32/bin/arm-linux-androideabi- \
             CLANG_TRIPLE=aarch64-linux-gnu- LD=ld.lld HOSTLD=ld.lld KCFLAGS=-Wno-error O=out"
           echo "MAKE_ARGS=$MAKE_ARGS" >> $GITHUB_ENV
-          make $MAKE_ARGS -j$(nproc) ${{ github.event.inputs.device }}_defconfig
+
+          if [ "${{ github.event.inputs.version_policy }}" = "4.19.157" ]; then
+            sed -i 's/^SUBLEVEL = 325$/SUBLEVEL = 157/' Makefile
+            echo "numeric version forced to $(grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL) =' Makefile | tr '\n' ' ')"
+          fi
+
+          make $MAKE_ARGS -j$(nproc) vendor/kona-perf_defconfig
+          scripts/kconfig/merge_config.sh -m -O out out/.config \
+            arch/arm64/configs/vendor/debugfs.config \
+            arch/arm64/configs/vendor/xiaomi/sm8250-common.config \
+            arch/arm64/configs/vendor/xiaomi/${{ github.event.inputs.device }}.config
+          make $MAKE_ARGS olddefconfig
 
           scripts/config --file out/.config -e KSU -d KPM -d KSU_DEBUG
           if [ "${{ matrix.susfs }}" = "240" ]; then
@@ -156,22 +162,12 @@ jobs:
           scripts/config --file out/.config \
             -e KALLSYMS -e KALLSYMS_ALL -e TMPFS_XATTR -e TMPFS_POSIX_ACL \
             -e OVERLAY_FS -e ZRAM -e ZSMALLOC -e SWAP -e ZSWAP \
-            -d MODULE_SIG -d MODULE_SIG_SHA512 -d MODULE_SIG_HASH
-
-          if [ "${{ github.event.inputs.system }}" = "MIUI" ]; then
-            scripts/config --file out/.config \
-              --set-str STATIC_USERMODEHELPER_PATH /system/bin/micd \
-              -e PERF_CRITICAL_RT_TASK -e SF_BINDER -e MIGT -e MIGT_ENERGY_MODEL \
-              -e MIHW -e PACKAGE_RUNTIME_INFO -e BINDER_OPT -e KPERFEVENTS -e MILLET \
-              -e PERF_HUMANTASK -d LTO_CLANG -e XIAOMI_MIUI -d MI_MEMORY_SYSFS \
-              -e TASK_DELAY_ACCT -e MIUI_ZRAM_MEMORY_TRACKING -e MI_FRAGMENTION \
-              -e PERF_HELPER -e BOOTUP_RECLAIM -e MI_RECLAIM -e RTMM
-          fi
+            -d MODULE_SIG -d MODULE_SIG_SHA512 -d MODULE_SIG_HASH -d LTO_CLANG
 
           scripts/config --file out/.config -d LOCALVERSION_AUTO --set-str LOCALVERSION "${{ github.event.inputs.localversion }}"
           make $MAKE_ARGS olddefconfig
           echo '--- key configs ---'
-          grep -E 'CONFIG_KSU|CONFIG_KPM|CONFIG_LOCALVERSION|CONFIG_LTO|CONFIG_XIAOMI_MIUI' out/.config | head -40
+          grep -E 'CONFIG_KSU|CONFIG_KPM|CONFIG_LOCALVERSION|CONFIG_LTO|CONFIG_BPF|CONFIG_DEBUG_INFO_BTF' out/.config | head -40
           cat out/include/config/kernel.release 2>/dev/null || true
 
       - name: Compile (nova only)
@@ -182,17 +178,6 @@ jobs:
           set +e
           make $MAKE_ARGS -j$(nproc) init/ security/selinux/ 2>&1 | tail -3
           make $MAKE_ARGS -j$(nproc) drivers/kernelsu/ 2>&1 | tee build.log
-          echo "exit_status=${PIPESTATUS[0]}"
-          grep -nE 'error:|Error [0-9]|undefined reference' build.log | head -80 || true
-
-      - name: Compile (quick)
-        if: ${{ github.event.inputs.mode == 'quick' }}
-        run: |
-          cd "$KERNEL_SOURCE"
-          export PATH="$TOOLCHAIN_DIR/clang/bin:$PATH"
-          set +e
-          make $MAKE_ARGS -j$(nproc) init/ security/selinux/ 2>&1 | tail -3
-          make $MAKE_ARGS -j$(nproc) fs/ mm/ security/ block/ drivers/kernelsu/ 2>&1 | tee build.log
           echo "exit_status=${PIPESTATUS[0]}"
           grep -nE 'error:|Error [0-9]|undefined reference' build.log | head -80 || true
 
@@ -216,7 +201,7 @@ jobs:
         if: ${{ github.event.inputs.mode == 'full' && success() }}
         uses: actions/upload-artifact@v4
         with:
-          name: Image-${{ github.event.inputs.device }}-susfs-${{ matrix.susfs }}
+          name: Image-${{ github.event.inputs.device }}-susfs-${{ matrix.susfs }}-v${{ github.event.inputs.version_policy }}
           path: ${{ env.KERNEL_SOURCE }}/out/arch/arm64/boot/Image
 
       - name: Upload build log
