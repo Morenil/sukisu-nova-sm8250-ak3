@@ -58,7 +58,8 @@ function stripFile(p) {
 
 function walk(dir) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (e.name === '.git' || e.name === 'out') continue;
+    if (e.name === '.git' || e.name === 'out' || e.name === 'kernelsu') continue;
+    if (e.isSymbolicLink()) continue;
     const p = path.join(dir, e.name);
     if (e.isDirectory()) walk(p);
     else if (/\.(c|h)$/.test(e.name)) stripFile(p);
@@ -102,7 +103,8 @@ if (fs.existsSync(kp)) {
 let left = 0;
 function check(dir) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (e.name === '.git' || e.name === 'out') continue;
+    if (e.name === '.git' || e.name === 'out' || e.name === 'kernelsu') continue;
+    if (e.isSymbolicLink()) continue;
     const p = path.join(dir, e.name);
     if (e.isDirectory()) check(p);
     else if (/\.(c|h)$/.test(e.name)) {
