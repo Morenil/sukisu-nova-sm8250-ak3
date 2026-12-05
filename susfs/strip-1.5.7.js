@@ -118,3 +118,12 @@ function check(dir) {
 }
 check(root);
 console.log('leftover files: ' + left);
+// 6. drop the SukiSU-Ultra devpts hook, Nova ships ksu_handle_devpts only as dead code
+const pty = path.join(root, 'drivers/tty/pty.c');
+if (fs.existsSync(pty)) {
+  let t = fs.readFileSync(pty, 'utf8');
+  const before = t;
+  t = t.replace(/#ifdef CONFIG_KSU\r?\n\s*extern int ksu_handle_devpts\(struct inode\s*\*\);\r?\n#endif\r?\n/, '');
+  t = t.replace(/#ifdef CONFIG_KSU\r?\n\s*ksu_handle_devpts\([^\n]*\);\r?\n#endif\r?\n/, '');
+  if (t !== before) { fs.writeFileSync(pty, t); console.log('cleaned drivers/tty/pty.c (ksu_handle_devpts)'); }
+}
