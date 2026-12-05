@@ -139,7 +139,7 @@ jobs:
             CROSS_COMPILE=$TOOLCHAIN_DIR/gcc64/bin/aarch64-linux-android- \
             CROSS_COMPILE_COMPAT=$TOOLCHAIN_DIR/gcc32/bin/arm-linux-androideabi- \
             CROSS_COMPILE_ARM32=$TOOLCHAIN_DIR/gcc32/bin/arm-linux-androideabi- \
-            CLANG_TRIPLE=aarch64-linux-gnu- LD=ld.lld HOSTLD=ld.lld KCFLAGS=-Wno-error O=out"
+            CLANG_TRIPLE=aarch64-linux-gnu- LD=ld.lld HOSTLD=ld.lld KCFLAGS=\"-Wno-error -I$KERNEL_SOURCE/techpack/audio/asoc/codecs/tfa98xx/inc\" O=out"
           echo "MAKE_ARGS=$MAKE_ARGS" >> $GITHUB_ENV
 
           if [ "${{ github.event.inputs.version_policy }}" = "4.19.157" ]; then
