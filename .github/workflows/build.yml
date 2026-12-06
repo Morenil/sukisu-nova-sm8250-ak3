@@ -46,7 +46,7 @@ jobs:
       matrix:
         # nova240 = 主产物（Nova + SUSFS 2.4.0 inline hook）
         # vanilla = 对照产物（无 KSU/SUSFS），只用来判断卡一屏是不是 KSU/SUSFS 引起
-        variant: [vanilla, nova240]
+        variant: [vanilla, nova300]
     steps:
       - name: Maximize build space
         uses: easimon/maximize-build-space@master
@@ -143,6 +143,26 @@ jobs:
       # 补丁由 liyafe 原始树逐文件 diff 生成，自带 1.5.7 的剥离（strip）与 2.4.0 的安装。
       # 注意：必须用 `git apply`，GNU patch 会静默跳过 fs/dcache.c 那一段
       # （1.5.7 的 INODE_STATE_SUS_PATH 残留会导致 fs/dcache.c 编译失败）。
+      - name: Nova v3.0.0 4.19 compat
+        if: matrix.variant == 'nova300'
+        run: |
+          cd "$KERNEL_SOURCE"
+          K=KernelSU/kernel
+          cp "$GITHUB_WORKSPACE/susfs/nova419.h" "$K/nova419.h"
+          cp "$GITHUB_WORKSPACE/susfs/nova419.c" "$K/nova419.c"
+          # 4.19 没有这些头文件
+          grep -rl 'linux/minmax\.h' $K | xargs -r sed -i 's|<linux/minmax\.h>|<linux/kernel.h>|'
+          grep -rl 'linux/hex\.h'    $K | xargs -r sed -i 's|<linux/hex\.h>|<linux/kernel.h>|'
+          grep -rl 'linux/pgtable\.h' $K | xargs -r sed -i 's|<linux/pgtable\.h>|<asm/pgtable.h>|'
+          # 4.19 没有 MODULE_IMPORT_NS 的用法
+          sed -i '/^MODULE_IMPORT_NS(/d' $K/core/init.c
+          # 强制包含兼容头 + 加入 compat 目标
+          grep -q 'nova419' $K/Kbuild || cat >> $K/Kbuild <<'EOF'
+
+kernelsu-objs += nova419.o
+ccflags-y += -include $(srctree)/drivers/kernelsu/nova419.h
+EOF
+          tail -5 $K/Kbuild
       - name: Apply SUSFS 2.4.0 (strip 1.5.7 + devpts hook, install 2.4.0)
         if: matrix.variant == 'nova240' || matrix.variant == 'nova300'
         run: |
