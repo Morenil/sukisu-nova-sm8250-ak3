@@ -142,7 +142,9 @@ jobs:
           # 保留树里 CONFIG_KSU 的调用点（execve/faccessat/stat/read），只把 SUSFS 1.5.7 换成 2.4.0
           rm -rf "$GITHUB_WORKSPACE/.git"
           git apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/susfs-2.4.0-liyafe.patch"
-          git apply -p1 --whitespace=nowarn "$GITHUB_WORKSPACE/susfs/strip-ksu-devpts.patch"
+          if grep -q 'ksu_handle_devpts' drivers/tty/pty.c; then
+            git apply -p1 --whitespace=nowarn "$GITHUB_WORKSPACE/susfs/strip-ksu-devpts.patch"
+          fi
           echo '--- sanity ---'
           if grep -q 'ksu_handle_devpts' drivers/tty/pty.c; then echo 'ERROR: devpts hook left'; exit 1; fi
           if grep -rn 'INODE_STATE_SUS_PATH\|TASK_STRUCT_NON_ROOT_USER_APP_PROC\|susfs_task_state' fs/dcache.c fs/namei.c fs/readdir.c fs/stat.c fs/statfs.c fs/notify/fdinfo.c fs/proc/fd.c; then
