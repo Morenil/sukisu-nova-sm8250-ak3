@@ -223,7 +223,8 @@ jobs:
               -e KSU_SHELL_HAS_SU_ALWAYS \
               -e KSU_HEURISTIC_IN_TREE_BUILD \
               -d KSU_TAMPER_SYSCALL_TABLE \
-              -d KSU_DISABLE_32BIT_HOOKS"
+              -d KSU_DISABLE_32BIT_HOOKS \
+              -e KPROBES"
           if [ "${{ matrix.variant }}" = "nova240" ] || [ "${{ matrix.variant }}" = "nova300" ]; then
             scripts/config --file out/.config $KSU_FEATURES \
               -e KSU_SUSFS \
