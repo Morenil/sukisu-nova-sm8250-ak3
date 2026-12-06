@@ -46,7 +46,7 @@ jobs:
       matrix:
         # nova240 = 主产物（Nova + SUSFS 2.4.0 inline hook）
         # vanilla = 对照产物（无 KSU/SUSFS），只用来判断卡一屏是不是 KSU/SUSFS 引起
-        variant: [vanilla, nova240, nova300]
+        variant: [vanilla, nova240]
     steps:
       - name: Maximize build space
         uses: easimon/maximize-build-space@master
@@ -159,13 +159,15 @@ jobs:
           grep -n 'obj-$(CONFIG_KSU_SUSFS)' fs/Makefile
           grep -c 'susfs' fs/namei.c fs/namespace.c
 
-      - name: Apply KSU reboot hook (supercall entry)
+      - name: Apply KSU hooks (supercall entry + setresuid fd install)
         if: matrix.variant == 'nova240'
         run: |
           cd "$KERNEL_SOURCE"
           rm -rf "$GITHUB_WORKSPACE/.git"
           git apply -p1 --whitespace=nowarn "$GITHUB_WORKSPACE/susfs/ksu-reboot-hook.patch"
+          git apply -p1 --whitespace=nowarn "$GITHUB_WORKSPACE/susfs/ksu-setresuid-hook.patch"
           grep -n 'ksu_handle_sys_reboot' kernel/reboot.c
+          grep -n 'ksu_handle_setresuid' kernel/sys.c
 
       - name: Configure
         run: |
