@@ -20,7 +20,7 @@ if (!root || !fs.existsSync(root)) {
   process.exit(1);
 }
 
-const GUARD = /^\s*#\s*(ifdef|ifndef|if)\s+.*CONFIG_KSU_SUSFS/;
+const GUARD = /^\s*#\s*(ifdef|ifndef|if)\s+.*CONFIG_KSU/;
 const ANY_IF = /^\s*#\s*(ifdef|ifndef|if)\b/;
 const ENDIF = /^\s*#\s*endif\b/;
 const ELSE = /^\s*#\s*else\b/;
