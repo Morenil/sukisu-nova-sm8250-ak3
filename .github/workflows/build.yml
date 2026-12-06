@@ -160,7 +160,7 @@ jobs:
           grep -c 'susfs' fs/namei.c fs/namespace.c
 
       - name: Apply KSU reboot hook (supercall entry)
-        if: matrix.variant != 'vanilla'
+        if: matrix.variant == 'nova240'
         run: |
           cd "$KERNEL_SOURCE"
           rm -rf "$GITHUB_WORKSPACE/.git"
@@ -238,12 +238,44 @@ jobs:
               -e KSU_SUSFS_OPEN_REDIRECT \
               -e KSU_SUSFS_SUS_MAP \
               -e KSU_SUSFS_PRIORITY_UID_FILTER
+          elif [ "${{ matrix.variant }}" = "nova300" ]; then
+            # v3.0.0 用 kprobe 拦截 reboot 安装 fd，必须开 KPROBES
+            scripts/config --file out/.config $KSU_FEATURES \
+              -e KSU_SUSFS \
+              -e KSU_SUSFS_INLINE_HOOK \
+              -e KSU_SUSFS_SUS_PATH \
+              -e KSU_SUSFS_SUS_MOUNT \
+              -e KSU_SUSFS_SUS_KSTAT \
+              -e KSU_SUSFS_SPOOF_UNAME \
+              -e KSU_SUSFS_ENABLE_LOG \
+              -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+              -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+              -e KSU_SUSFS_OPEN_REDIRECT \
+              -e KSU_SUSFS_SUS_MAP \
+              -e KSU_SUSFS_PRIORITY_UID_FILTER \
+              -e KPROBES
           elif [ "${{ matrix.variant }}" = "novaT" ]; then
             # 无 SUSFS，走传统 sys_call_table 劫持 + branch-link（4.19 非 GKI 最可靠的后端）
             scripts/config --file out/.config $KSU_FEATURES -d KSU_SUSFS \
               -e KSU_TAMPER_SYSCALL_TABLE \
               -e KSU_HACK_ARM64_BRANCH_LINK \
               -d KSU_LSM_SECURITY_HOOKS
+          elif [ "${{ matrix.variant }}" = "nova300" ]; then
+            # v3.0.0 用 kprobe 拦截 reboot 安装 fd，必须开 KPROBES
+            scripts/config --file out/.config $KSU_FEATURES \
+              -e KSU_SUSFS \
+              -e KSU_SUSFS_INLINE_HOOK \
+              -e KSU_SUSFS_SUS_PATH \
+              -e KSU_SUSFS_SUS_MOUNT \
+              -e KSU_SUSFS_SUS_KSTAT \
+              -e KSU_SUSFS_SPOOF_UNAME \
+              -e KSU_SUSFS_ENABLE_LOG \
+              -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+              -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+              -e KSU_SUSFS_OPEN_REDIRECT \
+              -e KSU_SUSFS_SUS_MAP \
+              -e KSU_SUSFS_PRIORITY_UID_FILTER \
+              -e KPROBES
           elif [ "${{ matrix.variant }}" = "novaT" ]; then
             grep -q '^CONFIG_KSU=y' out/.config || { echo 'ERROR: KSU missing'; exit 1; }
             grep -q '^CONFIG_KSU_TAMPER_SYSCALL_TABLE=y' out/.config || { echo 'ERROR: tamper off'; exit 1; }
@@ -301,6 +333,22 @@ jobs:
             grep -q 'using SUSFS_INLINE_HOOK' build.log || { echo 'ERROR: not SUSFS inline hook'; exit 1; }
             grep -q 'SUSFS_VERSION: v2.4.0' build.log || { echo 'ERROR: susfs version is not 2.4.0'; exit 1; }
             grep -q 'KERNEL_TYPE: Non-GKI' build.log || { echo 'ERROR: not non-GKI'; exit 1; }
+          elif [ "${{ matrix.variant }}" = "nova300" ]; then
+            # v3.0.0 用 kprobe 拦截 reboot 安装 fd，必须开 KPROBES
+            scripts/config --file out/.config $KSU_FEATURES \
+              -e KSU_SUSFS \
+              -e KSU_SUSFS_INLINE_HOOK \
+              -e KSU_SUSFS_SUS_PATH \
+              -e KSU_SUSFS_SUS_MOUNT \
+              -e KSU_SUSFS_SUS_KSTAT \
+              -e KSU_SUSFS_SPOOF_UNAME \
+              -e KSU_SUSFS_ENABLE_LOG \
+              -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+              -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+              -e KSU_SUSFS_OPEN_REDIRECT \
+              -e KSU_SUSFS_SUS_MAP \
+              -e KSU_SUSFS_PRIORITY_UID_FILTER \
+              -e KPROBES
           elif [ "${{ matrix.variant }}" = "novaT" ]; then
             grep -q '^CONFIG_KSU=y' out/.config || { echo 'ERROR: KSU missing'; exit 1; }
             grep -q '^CONFIG_KSU_TAMPER_SYSCALL_TABLE=y' out/.config || { echo 'ERROR: tamper off'; exit 1; }
