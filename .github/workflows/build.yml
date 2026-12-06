@@ -46,7 +46,7 @@ jobs:
       matrix:
         # nova240 = 主产物（Nova + SUSFS 2.4.0 inline hook）
         # vanilla = 对照产物（无 KSU/SUSFS），只用来判断卡一屏是不是 KSU/SUSFS 引起
-        variant: [vanilla, novaonly, nova240]
+        variant: [vanilla, nova240, novaT]
     steps:
       - name: Maximize build space
         uses: easimon/maximize-build-space@master
@@ -227,6 +227,16 @@ jobs:
               -e KSU_SUSFS_OPEN_REDIRECT \
               -e KSU_SUSFS_SUS_MAP \
               -e KSU_SUSFS_PRIORITY_UID_FILTER
+          elif [ "${{ matrix.variant }}" = "novaT" ]; then
+            # 无 SUSFS，走传统 sys_call_table 劫持 + branch-link（4.19 非 GKI 最可靠的后端）
+            scripts/config --file out/.config $KSU_FEATURES -d KSU_SUSFS \
+              -e KSU_TAMPER_SYSCALL_TABLE \
+              -e KSU_HACK_ARM64_BRANCH_LINK \
+              -d KSU_LSM_SECURITY_HOOKS
+          elif [ "${{ matrix.variant }}" = "novaT" ]; then
+            grep -q '^CONFIG_KSU=y' out/.config || { echo 'ERROR: KSU missing'; exit 1; }
+            grep -q '^CONFIG_KSU_TAMPER_SYSCALL_TABLE=y' out/.config || { echo 'ERROR: tamper off'; exit 1; }
+            if grep -q '^CONFIG_KSU_SUSFS=y' out/.config; then echo 'ERROR: SUSFS leaked'; exit 1; fi
           elif [ "${{ matrix.variant }}" = "novaonly" ]; then
             scripts/config --file out/.config $KSU_FEATURES -d KSU_SUSFS
           else
@@ -280,6 +290,10 @@ jobs:
             grep -q 'using SUSFS_INLINE_HOOK' build.log || { echo 'ERROR: not SUSFS inline hook'; exit 1; }
             grep -q 'SUSFS_VERSION: v2.4.0' build.log || { echo 'ERROR: susfs version is not 2.4.0'; exit 1; }
             grep -q 'KERNEL_TYPE: Non-GKI' build.log || { echo 'ERROR: not non-GKI'; exit 1; }
+          elif [ "${{ matrix.variant }}" = "novaT" ]; then
+            grep -q '^CONFIG_KSU=y' out/.config || { echo 'ERROR: KSU missing'; exit 1; }
+            grep -q '^CONFIG_KSU_TAMPER_SYSCALL_TABLE=y' out/.config || { echo 'ERROR: tamper off'; exit 1; }
+            if grep -q '^CONFIG_KSU_SUSFS=y' out/.config; then echo 'ERROR: SUSFS leaked'; exit 1; fi
           elif [ "${{ matrix.variant }}" = "novaonly" ]; then
             grep -q '^CONFIG_KSU=y' out/.config || { echo 'ERROR: KSU missing'; exit 1; }
             if grep -q '^CONFIG_KSU_SUSFS=y' out/.config; then echo 'ERROR: SUSFS leaked into novaonly'; exit 1; fi
@@ -310,6 +324,7 @@ jobs:
           case "${{ matrix.variant }}" in
             nova240) SUFFIX="-Nova240" ;;
             novaonly) SUFFIX="-NovaOnly" ;;
+            novaT)    SUFFIX="-NovaTamper" ;;
             *)       SUFFIX="-Vanilla" ;;
           esac
           ZIP="Kernel_MIUI_${DEVICE}${SUFFIX}_${KREL}_AK3.zip"
