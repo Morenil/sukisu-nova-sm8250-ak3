@@ -157,11 +157,7 @@ jobs:
           # 4.19 没有 MODULE_IMPORT_NS 的用法
           sed -i '/^MODULE_IMPORT_NS(/d' $K/core/init.c
           # 强制包含兼容头 + 加入 compat 目标
-          grep -q 'nova419' $K/Kbuild || cat >> $K/Kbuild <<'EOF'
-
-kernelsu-objs += nova419.o
-ccflags-y += -include $(srctree)/drivers/kernelsu/nova419.h
-EOF
+          grep -q 'nova419' $K/Kbuild || printf '\nkernelsu-objs += nova419.o\nccflags-y += -include $(srctree)/drivers/kernelsu/nova419.h\n' >> $K/Kbuild
           tail -5 $K/Kbuild
       - name: Apply SUSFS 2.4.0 (strip 1.5.7 + devpts hook, install 2.4.0)
         if: matrix.variant == 'nova240' || matrix.variant == 'nova300'
