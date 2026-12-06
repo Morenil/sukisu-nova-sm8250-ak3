@@ -160,6 +160,7 @@ jobs:
         if: matrix.variant != 'vanilla'
         run: |
           cd "$KERNEL_SOURCE"
+          rm -rf "$GITHUB_WORKSPACE/.git"
           git apply -p1 --whitespace=nowarn "$GITHUB_WORKSPACE/susfs/ksu-reboot-hook.patch"
           grep -n 'ksu_handle_sys_reboot' kernel/reboot.c
 
