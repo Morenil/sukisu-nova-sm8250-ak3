@@ -335,7 +335,6 @@ jobs:
           case "${{ matrix.variant }}" in
             nova240) SUFFIX="-Nova240" ;;
             nova300)  SUFFIX="-Nova300" ;;
-            nova300)  SUFFIX="-Nova300" ;;
             novaonly) SUFFIX="-NovaOnly" ;;
             novaT)    SUFFIX="-NovaTamper" ;;
             *)       SUFFIX="-Vanilla" ;;
