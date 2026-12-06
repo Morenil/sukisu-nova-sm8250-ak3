@@ -442,30 +442,6 @@ EOF
             ${{ github.workspace }}/*.sha256
             ${{ github.workspace }}/config-*.txt
 
-      - name: Publish release
-        if: success()
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: munch-miui-${{ matrix.variant }}-${{ env.KERNEL_RELEASE }}-${{ github.run_number }}
-          name: munch MIUI ${{ matrix.variant }} ${{ env.KERNEL_RELEASE }}
-          body: |
-            ## Xiaomi munch (POCO F4 / Redmi K40S) — MIUI/HyperOS
-
-            - Kernel: `${{ env.KERNEL_RELEASE }}`（与 ROM 厂商 .ko 的 vermagic 一致）
-            - Source: `${{ env.BASE_REPO }}@${{ env.BASE_REF }}`（`munch_defconfig` + MIUI 配置块 + DTS 面板补丁）
-            - Variant: `${{ matrix.variant }}`
-              - `nova240` = SukiSU-Nova `builtin` + **SUSFS v2.4.0**（SUSFS Inline Hook，KPM 关闭）
-              - `vanilla` = 纯 MIUI 内核（无 KSU / 无 SUSFS），**仅用于对照排查卡一屏**
-            - Toolchain: LineageOS clang-r416183b (clang 12) + GNU binutils
-            - Built by run #${{ github.run_number }} on `${{ github.sha }}`
-
-            刷前备份 boot；仅适用于 MIUI/HyperOS 底包。
-          files: |
-            ${{ github.workspace }}/*.zip
-            ${{ github.workspace }}/*.sha256
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Upload build log
         if: always()
         uses: actions/upload-artifact@v4
