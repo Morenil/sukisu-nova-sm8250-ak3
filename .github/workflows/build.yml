@@ -276,6 +276,13 @@ jobs:
               -e KSU_SUSFS_SUS_MAP \
               -e KSU_SUSFS_PRIORITY_UID_FILTER \
               -e KPROBES
+          elif [ "${{ matrix.variant }}" = "nova300" ]; then
+            # v3.0.0 没有 version.mk/susfs.mk 横幅，只能查 .config
+            grep -q '^CONFIG_KSU=y' out/.config || { echo 'ERROR: KSU missing'; exit 1; }
+            grep -q '^CONFIG_KSU_SUSFS=y' out/.config || { echo 'ERROR: SUSFS missing'; exit 1; }
+            grep -q '^CONFIG_KPROBES=y' out/.config || { echo 'ERROR: KPROBES missing'; exit 1; }
+            grep -q '^CONFIG_MILLET=y' out/.config || { echo 'ERROR: MIUI config missing'; exit 1; }
+            if grep -q '^CONFIG_KPM=y' out/.config; then echo 'ERROR: KPM enabled'; exit 1; fi
           elif [ "${{ matrix.variant }}" = "novaT" ]; then
             grep -q '^CONFIG_KSU=y' out/.config || { echo 'ERROR: KSU missing'; exit 1; }
             grep -q '^CONFIG_KSU_TAMPER_SYSCALL_TABLE=y' out/.config || { echo 'ERROR: tamper off'; exit 1; }
@@ -349,6 +356,13 @@ jobs:
               -e KSU_SUSFS_SUS_MAP \
               -e KSU_SUSFS_PRIORITY_UID_FILTER \
               -e KPROBES
+          elif [ "${{ matrix.variant }}" = "nova300" ]; then
+            # v3.0.0 没有 version.mk/susfs.mk 横幅，只能查 .config
+            grep -q '^CONFIG_KSU=y' out/.config || { echo 'ERROR: KSU missing'; exit 1; }
+            grep -q '^CONFIG_KSU_SUSFS=y' out/.config || { echo 'ERROR: SUSFS missing'; exit 1; }
+            grep -q '^CONFIG_KPROBES=y' out/.config || { echo 'ERROR: KPROBES missing'; exit 1; }
+            grep -q '^CONFIG_MILLET=y' out/.config || { echo 'ERROR: MIUI config missing'; exit 1; }
+            if grep -q '^CONFIG_KPM=y' out/.config; then echo 'ERROR: KPM enabled'; exit 1; fi
           elif [ "${{ matrix.variant }}" = "novaT" ]; then
             grep -q '^CONFIG_KSU=y' out/.config || { echo 'ERROR: KSU missing'; exit 1; }
             grep -q '^CONFIG_KSU_TAMPER_SYSCALL_TABLE=y' out/.config || { echo 'ERROR: tamper off'; exit 1; }
