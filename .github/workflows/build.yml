@@ -100,6 +100,14 @@ jobs:
           bash "$GITHUB_WORKSPACE/miui/patch-dts.sh" "$KERNEL_SOURCE"
           grep -c '1537\|1544\|mi,mdss-dsi-pan-enable-smart-fps' "$KERNEL_SOURCE"/arch/arm64/boot/dts/vendor/qcom/dsi-panel-j1s-42-02-0a-dsc-cmd.dtsi || true
 
+      - name: Strip in-tree KSU / SUSFS
+        if: matrix.variant != 'vanilla'
+        run: |
+          node "$GITHUB_WORKSPACE/susfs/strip-1.5.7.js" "$KERNEL_SOURCE"
+          cd "$KERNEL_SOURCE"
+          if grep -rq 'ksu_vfs_read_hook\|ksu_handle_sys_read\|ksu_handle_stat\|ksu_handle_devpts' fs/ drivers/tty/pty.c; then
+            echo 'ERROR: SukiSU-Ultra hooks still present'; exit 1
+          fi
       - name: Install SukiSU-Nova (builtin)
         if: matrix.variant != 'vanilla'
         run: |
@@ -136,13 +144,8 @@ jobs:
         if: matrix.variant == 'nova240'
         run: |
           cd "$KERNEL_SOURCE"
-          # kernel_source 位于 actions/checkout 的工作树里；父仓库的 .git 会让
-          # `git apply` 把补丁路径解析到仓库根，对每个文件静默 "Skipped patch"（退出码仍是 0）。
-          # 构建不需要这个 .git，删掉即可；顺带避免 setlocalversion 因 dirty 多拼一个 "+"。
           rm -rf "$GITHUB_WORKSPACE/.git"
-          git apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/susfs-2.4.0-liyafe.patch"
-          # liyafe 树里还留着 SukiSU-Ultra 的 devpts hook（drivers/tty/pty.c 调 ksu_handle_devpts），
-          # Nova 没有这个符号，链接 vmlinux 时会 undefined reference。这里一并去掉。
+          git apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/susfs-2.4.0-liyafe-additions.patch"
           echo '--- sanity: 1.5.7 leftovers must be gone ---'
           if grep -rn 'INODE_STATE_SUS_PATH\|TASK_STRUCT_NON_ROOT_USER_APP_PROC\|susfs_task_state' \
                fs/dcache.c fs/namei.c fs/readdir.c fs/stat.c fs/statfs.c fs/notify/fdinfo.c fs/proc/fd.c; then
