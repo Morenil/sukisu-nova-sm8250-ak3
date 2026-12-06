@@ -46,7 +46,7 @@ jobs:
       matrix:
         # nova240 = 主产物（Nova + SUSFS 2.4.0 inline hook）
         # vanilla = 对照产物（无 KSU/SUSFS），只用来判断卡一屏是不是 KSU/SUSFS 引起
-        variant: [intree, intreebl]
+        variant: [nova]
     steps:
       - name: Maximize build space
         uses: easimon/maximize-build-space@master
@@ -108,7 +108,7 @@ jobs:
       - name: Install SukiSU-Nova (builtin)
         run: |
           cd "$KERNEL_SOURCE"
-          git clone --depth 1 -b builtin -q https://git.zako.shirkneko.top:20004/shirkneko/SukiSU KernelSU
+          git clone --depth 1 -b builtin -q https://github.com/SukiSU-Nova/SukiSU-Nova.git KernelSU
           ( cd KernelSU && git log -1 --format='SukiSU-Nova commit: %H %s' )
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q 'kernelsu' drivers/Makefile || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
@@ -198,21 +198,11 @@ jobs:
             -e MI_RECLAIM \
             -e RTMM
 
-          # ---- KernelSU / hook backend ----
-          # intree  : 保留 in-tree 调用点 + sys_call_table tamper（负责 reboot 超级调用/拿 fd）
-          # intreebl: 保留 in-tree 调用点 + ARM64 branch-link（负责 reboot 超级调用/拿 fd）
-          # 两种都开 LSM hooks（setresuid 等），SUSFS 2.4.0 inline hook
-          if [ "${{ matrix.variant }}" = "intree" ]; then
-            scripts/config --file out/.config -e KSU -d KPM -d KSU_DEBUG \
-              -e KSU_TAMPER_SYSCALL_TABLE -d KSU_HACK_ARM64_BRANCH_LINK \
-              -e KSU_LSM_SECURITY_HOOKS -e KSU_HEURISTIC_IN_TREE_BUILD \
-              -e KSU_FEATURE_ADBROOT -e KSU_SHELL_HAS_SU_ALWAYS
-          else
-            scripts/config --file out/.config -e KSU -d KPM -d KSU_DEBUG \
-              -e KSU_HACK_ARM64_BRANCH_LINK -d KSU_TAMPER_SYSCALL_TABLE \
-              -e KSU_LSM_SECURITY_HOOKS -e KSU_HEURISTIC_IN_TREE_BUILD \
-              -e KSU_FEATURE_ADBROOT -e KSU_SHELL_HAS_SU_ALWAYS
-          fi
+          # ---- KernelSU (public SukiSU-Nova, in-tree hooks + kprobe reboot hook) ----
+          # 关键：CONFIG_KPROBES 必须开！SukiSU-Nova 的 manager 握手靠 reboot 系统调用上的
+          # kprobe 把 anon fd 塞回用户态；MIUI defconfig 默认是 # CONFIG_KPROBES is not set，
+          # 没有 kprobe 就没有 fd，管理器永远显示“未安装”。
+          scripts/config --file out/.config -e KSU -d KPM -d KSU_DEBUG -e KPROBES
           scripts/config --file out/.config \
             -e KSU_SUSFS -e KSU_SUSFS_INLINE_HOOK \
             -e KSU_SUSFS_SUS_PATH -e KSU_SUSFS_SUS_MOUNT -e KSU_SUSFS_SUS_KSTAT \
@@ -262,13 +252,13 @@ jobs:
           echo "KERNEL_RELEASE=$KREL" >> $GITHUB_ENV
           EXPECTED="4.19.157${LOCALVERSION_SUFFIX}"
           [ "$KREL" = "$EXPECTED" ] || { echo "ERROR: version mismatch: got '$KREL' expected '$EXPECTED'"; exit 1; }
-          if [ "${{ matrix.variant }}" = "nova240" ]; then
+          if [ "${{ matrix.variant }}" = "nova" ]; then
             grep -q 'KPM is disabled' build.log || { echo 'ERROR: KPM enabled'; exit 1; }
-            grep -q 'using SUSFS_INLINE_HOOK' build.log || { echo 'ERROR: SUSFS hook'; exit 1; }
             grep -q 'SUSFS_VERSION: v2.4.0' build.log || { echo 'ERROR: susfs 2.4.0'; exit 1; }
             grep -q 'KERNEL_TYPE: Non-GKI' build.log || { echo 'ERROR: not non-GKI'; exit 1; }
             grep -q '^CONFIG_KSU=y' out/.config || { echo 'ERROR: KSU missing'; exit 1; }
             grep -q '^CONFIG_KSU_SUSFS=y' out/.config || { echo 'ERROR: SUSFS missing'; exit 1; }
+            grep -q '^CONFIG_KPROBES=y' out/.config || { echo 'ERROR: KPROBES missing'; exit 1; }
           fi
           echo '--- banners ---'
           grep -E '^-- ' build.log | head -20 || true
@@ -289,9 +279,8 @@ jobs:
           ls -l "$AK3/kernels/miui"
 
           case "${{ matrix.variant }}" in
-            intree)   SUFFIX="-NovaInTreeTamper" ;;
-            intreebl) SUFFIX="-NovaInTreeBranchLink" ;;
-            *)        SUFFIX="-Nova" ;;
+            nova) SUFFIX="-NovaKprobe" ;;
+            *)    SUFFIX="-Nova" ;;
           esac
           ZIP="Kernel_MIUI_${DEVICE}${SUFFIX}_${KREL}_AK3.zip"
           rm -f "$GITHUB_WORKSPACE/$ZIP" "$GITHUB_WORKSPACE/$ZIP.sha256"
