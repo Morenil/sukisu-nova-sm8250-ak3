@@ -156,6 +156,13 @@ jobs:
           grep -n 'obj-$(CONFIG_KSU_SUSFS)' fs/Makefile
           grep -c 'susfs' fs/namei.c fs/namespace.c
 
+      - name: Apply KSU reboot hook (supercall entry)
+        if: matrix.variant != 'vanilla'
+        run: |
+          cd "$KERNEL_SOURCE"
+          git apply -p1 --whitespace=nowarn "$GITHUB_WORKSPACE/susfs/ksu-reboot-hook.patch"
+          grep -n 'ksu_handle_sys_reboot' kernel/reboot.c
+
       - name: Configure
         run: |
           cd "$KERNEL_SOURCE"
