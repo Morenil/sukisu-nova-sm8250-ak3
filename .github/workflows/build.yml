@@ -46,7 +46,7 @@ jobs:
       matrix:
         # nova240 = 主产物（Nova + SUSFS 2.4.0 inline hook）
         # vanilla = 对照产物（无 KSU/SUSFS），只用来判断卡一屏是不是 KSU/SUSFS 引起
-        variant: [vanilla, nova240, novaT]
+        variant: [vanilla, nova240, nova300]
     steps:
       - name: Maximize build space
         uses: easimon/maximize-build-space@master
@@ -112,7 +112,10 @@ jobs:
         if: matrix.variant != 'vanilla'
         run: |
           cd "$KERNEL_SOURCE"
-          git clone --depth 1 -b builtin -q https://git.zako.shirkneko.top:20004/shirkneko/SukiSU KernelSU
+          NOVA_REF=builtin
+          if [ "${{ matrix.variant }}" = "nova300" ]; then NOVA_REF=v3.0.0; fi
+          echo "Nova ref: $NOVA_REF"
+          git clone --depth 1 -b "$NOVA_REF" -q https://git.zako.shirkneko.top:20004/shirkneko/SukiSU KernelSU
           ( cd KernelSU && git log -1 --format='SukiSU-Nova commit: %H %s' )
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q 'kernelsu' drivers/Makefile || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
@@ -141,7 +144,7 @@ jobs:
       # 注意：必须用 `git apply`，GNU patch 会静默跳过 fs/dcache.c 那一段
       # （1.5.7 的 INODE_STATE_SUS_PATH 残留会导致 fs/dcache.c 编译失败）。
       - name: Apply SUSFS 2.4.0 (strip 1.5.7 + devpts hook, install 2.4.0)
-        if: matrix.variant == 'nova240'
+        if: matrix.variant == 'nova240' || matrix.variant == 'nova300'
         run: |
           cd "$KERNEL_SOURCE"
           rm -rf "$GITHUB_WORKSPACE/.git"
@@ -221,7 +224,7 @@ jobs:
               -e KSU_HEURISTIC_IN_TREE_BUILD \
               -d KSU_TAMPER_SYSCALL_TABLE \
               -d KSU_DISABLE_32BIT_HOOKS"
-          if [ "${{ matrix.variant }}" = "nova240" ]; then
+          if [ "${{ matrix.variant }}" = "nova240" ] || [ "${{ matrix.variant }}" = "nova300" ]; then
             scripts/config --file out/.config $KSU_FEATURES \
               -e KSU_SUSFS \
               -e KSU_SUSFS_INLINE_HOOK \
@@ -331,6 +334,7 @@ jobs:
 
           case "${{ matrix.variant }}" in
             nova240) SUFFIX="-Nova240" ;;
+            nova300)  SUFFIX="-Nova300" ;;
             novaonly) SUFFIX="-NovaOnly" ;;
             novaT)    SUFFIX="-NovaTamper" ;;
             *)       SUFFIX="-Vanilla" ;;
