@@ -46,7 +46,7 @@ jobs:
       matrix:
         # nova240 = 主产物（Nova + SUSFS 2.4.0 inline hook）
         # vanilla = 对照产物（无 KSU/SUSFS），只用来判断卡一屏是不是 KSU/SUSFS 引起
-        variant: [vanilla, nova300]
+        variant: [vanilla, novaFix]
     steps:
       - name: Maximize build space
         uses: easimon/maximize-build-space@master
@@ -113,9 +113,19 @@ jobs:
         run: |
           cd "$KERNEL_SOURCE"
           NOVA_REF=builtin
-          if [ "${{ matrix.variant }}" = "nova300" ]; then NOVA_REF=v3.0.0; fi
-          echo "Nova ref: $NOVA_REF"
-          git clone --depth 1 -b "$NOVA_REF" -q https://git.zako.shirkneko.top:20004/shirkneko/SukiSU KernelSU
+          NOVA_URL=https://git.zako.shirkneko.top:20004/shirkneko/SukiSU
+          if [ "${{ matrix.variant }}" = "novaFix" ]; then
+            NOVA_URL=https://github.com/SukiSU-Nova/SukiSU-Nova.git
+          elif [ "${{ matrix.variant }}" = "nova300" ]; then
+            NOVA_REF=v3.0.0
+          fi
+          echo "Nova source: $NOVA_URL @ $NOVA_REF"
+          git clone --depth 1 -b "$NOVA_REF" -q "$NOVA_URL" KernelSU
+          # 旧 builtin 自报 30007，低于管理器最低要求 32513，强制提到 35138
+          if [ "${{ matrix.variant }}" = "novaFix" ]; then
+            sed -i "s|ccflags-y += -DKSU_VERSION=\$(KSU_VERSION)|ccflags-y += -DKSU_VERSION=35138|" KernelSU/kernel/Makefile
+            grep -n "DKSU_VERSION" KernelSU/kernel/Makefile | head -3
+          fi
           ( cd KernelSU && git log -1 --format='SukiSU-Nova commit: %H %s' )
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q 'kernelsu' drivers/Makefile || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
@@ -160,7 +170,7 @@ jobs:
           grep -q 'nova419' $K/Kbuild || printf '\nkernelsu-objs += nova419.o\nccflags-y += -include $(srctree)/drivers/kernelsu/nova419.h\n' >> $K/Kbuild
           tail -5 $K/Kbuild
       - name: Apply SUSFS 2.4.0 (strip 1.5.7 + devpts hook, install 2.4.0)
-        if: matrix.variant == 'nova240' || matrix.variant == 'nova300'
+        if: matrix.variant == 'novaFix' || matrix.variant == 'nova300'
         run: |
           cd "$KERNEL_SOURCE"
           rm -rf "$GITHUB_WORKSPACE/.git"
@@ -243,7 +253,7 @@ jobs:
               -d KSU_TAMPER_SYSCALL_TABLE \
               -d KSU_DISABLE_32BIT_HOOKS \
               -e KPROBES"
-          if [ "${{ matrix.variant }}" = "nova240" ] || [ "${{ matrix.variant }}" = "nova300" ]; then
+          if [ "${{ matrix.variant }}" = "novaFix" ] || [ "${{ matrix.variant }}" = "nova300" ]; then
             scripts/config --file out/.config $KSU_FEATURES \
               -e KSU_SUSFS \
               -e KSU_SUSFS_INLINE_HOOK \
@@ -354,7 +364,7 @@ jobs:
           echo "KERNEL_RELEASE=$KREL" >> $GITHUB_ENV
           EXPECTED="4.19.157${LOCALVERSION_SUFFIX}"
           [ "$KREL" = "$EXPECTED" ] || { echo "ERROR: version mismatch: got '$KREL' expected '$EXPECTED'"; exit 1; }
-          if [ "${{ matrix.variant }}" = "nova240" ] || [ "${{ matrix.variant }}" = "nova300" ]; then
+          if [ "${{ matrix.variant }}" = "novaFix" ] || [ "${{ matrix.variant }}" = "nova300" ]; then
             grep -q 'KPM is disabled' build.log || { echo 'ERROR: KPM enabled'; exit 1; }
             grep -q 'using SUSFS_INLINE_HOOK' build.log || { echo 'ERROR: not SUSFS inline hook'; exit 1; }
             grep -q 'SUSFS_VERSION: v2.4.0' build.log || { echo 'ERROR: susfs version is not 2.4.0'; exit 1; }
@@ -415,6 +425,7 @@ jobs:
 
           case "${{ matrix.variant }}" in
             nova240) SUFFIX="-Nova240" ;;
+            novaFix)  SUFFIX="-NovaFix" ;;
             nova300)  SUFFIX="-Nova300" ;;
             novaonly) SUFFIX="-NovaOnly" ;;
             novaT)    SUFFIX="-NovaTamper" ;;
