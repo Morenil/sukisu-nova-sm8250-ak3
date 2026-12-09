@@ -64,7 +64,9 @@ builtin 的 in-tree 构建走 `kernel/Kbuild` + `kernel/kbuild-config/version.mk
 ## 怎么用
 
 1. Actions → `Build munch MIUI kernel` → **Run workflow**
-2. 约 45–60 分钟，产物在 **Artifacts**：`AK3-<variant>-4.19.157-perf+`、`buildlog-<variant>-<run号>`
+2. 约 45–60 分钟，产物在 **Artifacts**：
+   - `munch-MIUI-<variant>-4.19.157-perf+-AK3.zip`（刷这个）
+   - `buildlog-<variant>-<run号>`（含 `build.log` 和 `out/.config`）
 3. 用支持 AnyKernel3 的 recovery / 内核刷写 App 刷入。**刷前备份 boot**。
 
 ## 刷完怎么确认到底有没有生效

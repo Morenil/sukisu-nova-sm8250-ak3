@@ -76,17 +76,14 @@ jobs:
               echo "url=https://git.zako.shirkneko.top:20004/shirkneko/SukiSU" >> "$GITHUB_OUTPUT"
               echo "ref=builtin" >> "$GITHUB_OUTPUT"
               echo "builtin=1" >> "$GITHUB_OUTPUT"
-              echo "suffix=-Nova240" >> "$GITHUB_OUTPUT"
               ;;
             nova300)
               echo "url=https://github.com/SukiSU-Nova/SukiSU-Nova.git" >> "$GITHUB_OUTPUT"
               echo "ref=v3.0.0" >> "$GITHUB_OUTPUT"
               echo "builtin=0" >> "$GITHUB_OUTPUT"
-              echo "suffix=-Nova300" >> "$GITHUB_OUTPUT"
               ;;
             *)
               echo "builtin=0" >> "$GITHUB_OUTPUT"
-              echo "suffix=-Vanilla" >> "$GITHUB_OUTPUT"
               ;;
           esac
 
@@ -413,8 +410,7 @@ jobs:
           chmod 755 "$AK3/anykernel.sh"
           chmod 644 "$AK3/kernels/miui/Image"
 
-          SUFFIX="${{ steps.v.outputs.suffix }}"
-          ZIP="Kernel_MIUI_${DEVICE}${SUFFIX}_${KREL}_AK3.zip"
+          ZIP="${DEVICE}-MIUI-${{ matrix.variant }}-${KREL}-AK3.zip"
           rm -f "$GITHUB_WORKSPACE/$ZIP" "$GITHUB_WORKSPACE/$ZIP.sha256"
           ( cd "$AK3" && zip -r -X "$GITHUB_WORKSPACE/$ZIP" . >/dev/null )
           cd "$GITHUB_WORKSPACE"
@@ -427,7 +423,7 @@ jobs:
       - name: Upload AK3 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AK3-${{ matrix.variant }}-${{ env.KERNEL_RELEASE }}
+          name: ${{ matrix.variant }}-${{ env.KERNEL_RELEASE }}
           path: |
             ${{ github.workspace }}/*.zip
             ${{ github.workspace }}/*.sha256
