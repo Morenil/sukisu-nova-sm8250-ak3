@@ -1,13 +1,13 @@
 name: Build munch MIUI kernel
 
 # 目标：Xiaomi munch (POCO F4 / Redmi K40S, SM8250) 的 MIUI/HyperOS 底包内核
-# 主产物：SukiSU-Nova (builtin) + SUSFS v2.4.0（SUSFS Inline Hook）
-# 对照产物：vanilla（不装 KSU / 不装 SUSFS，纯 MIUI 内核，用来定位卡一屏）
+# 产物：
+#   nova240 = SukiSU-Nova builtin + SUSFS 2.4.0（inline hook）
+#   nova300 = SukiSU-Nova v3.0.0 tag + 4.19 compat + SUSFS 2.4.0
+#   vanilla = 不装 KSU / SUSFS，纯内核（对照组）
 #
 # 源码：liyafe1997/kernel_xiaomi_sm8250_mod@android15-lineage22-mod
-#       （用户原内核就是这个仓库编的：4.19.325-20260714-f99dda94-perf+）
-# MIUI 配方：munch_defconfig + MIUI 配置块 + DTS 面板 sed 补丁（照抄该仓库 build.sh 的 MIUI 段）
-# 工具链：LineageOS clang-r416183b（clang 12），与该内核原构建机同代；GNU binutils 交叉
+# 工具链：LineageOS clang-r416183b（clang 12）+ GNU binutils 交叉
 
 on:
   workflow_dispatch:
@@ -15,6 +15,7 @@ on:
     branches: [main]
     paths:
       - 'ak3/**'
+      - 'ak3v2/**'
       - 'miui/**'
       - 'susfs/**'
 
@@ -22,7 +23,6 @@ permissions:
   contents: write
 
 concurrency:
-  # 用 run_id 隔开：另一个并行会话 dispatch 时不要取消正在跑的构建
   group: build-munch-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: false
 
@@ -33,9 +33,10 @@ env:
   BASE_REF: android15-lineage22-mod
   DEVICE: munch
   # 与 ROM 里厂商 .ko 的 vermagic 完全一致，不能改。
-  # 末尾的 '+' 是因为原构建树是 dirty 的（setlocalversion 会补 '+'），
-  # 我们用 tarball 构建没有 git，所以直接把 '+' 写进 LOCALVERSION。
   LOCALVERSION_SUFFIX: '-perf+'
+  # 内核里编进去的 KSU_VERSION。管理器有最低版本要求，低于它的内核会被判定为
+  # “不可用/版本过低”，表现就是刷完以后管理器看不到 root。
+  KSU_VER: '35138'
 
 jobs:
   build:
@@ -44,9 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # nova240 = 主产物（Nova + SUSFS 2.4.0 inline hook）
-        # vanilla = 对照产物（无 KSU/SUSFS），只用来判断卡一屏是不是 KSU/SUSFS 引起
-        variant: [vanilla, novaFix]
+        variant: [vanilla, nova240, nova300]
     steps:
       - name: Maximize build space
         uses: easimon/maximize-build-space@master
@@ -68,6 +67,28 @@ jobs:
           sudo apt-get install -y -qq bc bison build-essential ccache cpio curl file flex \
             libelf-dev libssl-dev make ninja-build python3 python3-dev u-boot-tools \
             xz-utils zlib1g-dev libncurses-dev wget zip tree jq patch unzip clang lld llvm gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+
+      - name: Resolve variant
+        id: v
+        run: |
+          case "${{ matrix.variant }}" in
+            nova240)
+              echo "url=https://git.zako.shirkneko.top:20004/shirkneko/SukiSU" >> "$GITHUB_OUTPUT"
+              echo "ref=builtin" >> "$GITHUB_OUTPUT"
+              echo "builtin=1" >> "$GITHUB_OUTPUT"
+              echo "suffix=-Nova240" >> "$GITHUB_OUTPUT"
+              ;;
+            nova300)
+              echo "url=https://github.com/SukiSU-Nova/SukiSU-Nova.git" >> "$GITHUB_OUTPUT"
+              echo "ref=v3.0.0" >> "$GITHUB_OUTPUT"
+              echo "builtin=0" >> "$GITHUB_OUTPUT"
+              echo "suffix=-Nova300" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "builtin=0" >> "$GITHUB_OUTPUT"
+              echo "suffix=-Vanilla" >> "$GITHUB_OUTPUT"
+              ;;
+          esac
 
       - name: Download kernel source
         run: |
@@ -105,54 +126,100 @@ jobs:
         run: |
           node "$GITHUB_WORKSPACE/susfs/strip-1.5.7.js" "$KERNEL_SOURCE"
           cd "$KERNEL_SOURCE"
-          if grep -rq 'ksu_vfs_read_hook\|ksu_handle_sys_read\|ksu_handle_stat\|ksu_handle_devpts' fs/ drivers/tty/pty.c; then
+          if grep -rn 'ksu_vfs_read_hook\|ksu_handle_sys_read\|ksu_handle_devpts\|ksu_execveat_hook' fs/ drivers/tty/pty.c 2>/dev/null; then
             echo 'ERROR: SukiSU-Ultra hooks still present'; exit 1
           fi
-      - name: Install SukiSU-Nova (builtin)
+
+      - name: Install SukiSU-Nova
         if: matrix.variant != 'vanilla'
         run: |
           cd "$KERNEL_SOURCE"
-          NOVA_REF=builtin
-          NOVA_URL=https://git.zako.shirkneko.top:20004/shirkneko/SukiSU
-          if [ "${{ matrix.variant }}" = "novaFix" ]; then
-            NOVA_URL=https://github.com/SukiSU-Nova/SukiSU-Nova.git
-          elif [ "${{ matrix.variant }}" = "nova300" ]; then
-            NOVA_REF=v3.0.0
-          fi
+          NOVA_URL="${{ steps.v.outputs.url }}"
+          NOVA_REF="${{ steps.v.outputs.ref }}"
           echo "Nova source: $NOVA_URL @ $NOVA_REF"
           git clone --depth 1 -b "$NOVA_REF" -q "$NOVA_URL" KernelSU
-          # 旧 builtin 自报 30007，低于管理器最低要求 32513，强制提到 35138
-          if [ "${{ matrix.variant }}" = "novaFix" ]; then
-            sed -i "s|ccflags-y += -DKSU_VERSION=\$(KSU_VERSION)|ccflags-y += -DKSU_VERSION=35138|" KernelSU/kernel/Makefile
-            grep -n "DKSU_VERSION" KernelSU/kernel/Makefile | head -3
-          fi
           ( cd KernelSU && git log -1 --format='SukiSU-Nova commit: %H %s' )
+
+          # 4.19 兼容 shim：只在老布局（有 kernel_includes.h）里有意义
+          KINC=KernelSU/kernel/kernel_includes.h
+          if [ -f "$KINC" ]; then
+            sed -i 's|^#include <linux/static_call.h>$|#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n#include <linux/static_call.h>\n#endif|' "$KINC"
+            sed -i 's|^#include <linux/hex.h>$|#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0)\n#include <linux/hex.h>\n#endif|' "$KINC"
+            if ! grep -q 'KSU_COMPAT_NOFAULT_STRNCPY' "$KINC"; then
+              printf '\n/* ---- 4.19 non-GKI compatibility shims (added at build time) ---- */\n' >> "$KINC"
+              printf '#if !defined(KSU_HAS_STRNCPY_FROM_USER_NOFAULT)\n' >> "$KINC"
+              printf 'static inline long ksu_compat_nofault_strncpy(void *dst, const void __user *src, long count)\n' >> "$KINC"
+              printf '{\n\treturn strncpy_from_user(dst, src, count);\n}\n' >> "$KINC"
+              printf '#define strncpy_from_user_nofault ksu_compat_nofault_strncpy\n' >> "$KINC"
+              printf '#endif\n#define KSU_COMPAT_NOFAULT_STRNCPY 1\n' >> "$KINC"
+            fi
+          fi
+          # KPM 关闭时这个文件也会被编译，access_ok 在 4.19 是 3 参
+          if [ -f KernelSU/kernel/extension/kpm/kpm.c ]; then
+            sed -i 's|if (!access_ok(u64_to_user_ptr(cmd.result_code), sizeof(result))) return -EFAULT;|if (!access_ok(VERIFY_WRITE, u64_to_user_ptr(cmd.result_code), sizeof(result))) return -EFAULT;|' KernelSU/kernel/extension/kpm/kpm.c
+          fi
+
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q 'kernelsu' drivers/Makefile || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
           grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' drivers/Kconfig
 
-          KINC=KernelSU/kernel/kernel_includes.h
-          if grep -q '^#include <linux/static_call.h>$' "$KINC"; then
-            sed -i 's|^#include <linux/static_call.h>$|#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n#include <linux/static_call.h>\n#endif|' "$KINC"
-          fi
-          if grep -q '^#include <linux/hex.h>$' "$KINC"; then
-            sed -i 's|^#include <linux/hex.h>$|#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0)\n#include <linux/hex.h>\n#endif|' "$KINC"
-          fi
-          if ! grep -q 'KSU_COMPAT_NOFAULT_STRNCPY' "$KINC"; then
-            printf '\n/* ---- 4.19 non-GKI compatibility shims (added at build time) ---- */\n' >> "$KINC"
-            printf '#if !defined(KSU_HAS_STRNCPY_FROM_USER_NOFAULT)\n' >> "$KINC"
-            printf 'static inline long ksu_compat_nofault_strncpy(void *dst, const void __user *src, long count)\n' >> "$KINC"
-            printf '{\n\treturn strncpy_from_user(dst, src, count);\n}\n' >> "$KINC"
-            printf '#define strncpy_from_user_nofault ksu_compat_nofault_strncpy\n' >> "$KINC"
-            printf '#endif\n#define KSU_COMPAT_NOFAULT_STRNCPY 1\n' >> "$KINC"
-          fi
-          # KPM 关闭时这个文件也会被编译，access_ok 在 4.19 是 3 参
-          sed -i 's|if (!access_ok(u64_to_user_ptr(cmd.result_code), sizeof(result))) return -EFAULT;|if (!access_ok(VERIFY_WRITE, u64_to_user_ptr(cmd.result_code), sizeof(result))) return -EFAULT;|' KernelSU/kernel/extension/kpm/kpm.c
+      # 版本号必须在“真正被编译进 C 的那一行”上改。
+      # builtin 的 in-tree 构建走 kernel/Kbuild + kernel/kbuild-config/version.mk，
+      # 改 kernel/Makefile 是无效的（kbuild 优先用 Kbuild），上次 novaFix 就是这么
+      # 静默失败、内核还在自报 30007 的。
+      - name: Force KSU version
+        if: matrix.variant != 'vanilla'
+        run: |
+          cd "$KERNEL_SOURCE"
+          python3 - "$KSU_VER" <<'PY'
+          import pathlib, re, sys
+          ver = sys.argv[1]
+          root = pathlib.Path("KernelSU/kernel")
+          assign = re.compile(r'^KSU_VERSION\s*:?=\s*.*$', re.M)
+          flag = re.compile(r'-DKSU_VERSION=(?:\$\(KSU_VERSION\)|\d+)')
+          touched = []
+          for p in root.rglob('*'):
+              if not p.is_file():
+                  continue
+              if p.suffix not in ('.mk', '.c', '.h') and p.name not in ('Makefile', 'Kbuild'):
+                  continue
+              try:
+                  t = p.read_text()
+              except (UnicodeDecodeError, OSError):
+                  continue
+              n = assign.sub(f'KSU_VERSION := {ver}', t) if p.name in ('Makefile', 'Kbuild', 'version.mk') else t
+              n = flag.sub(f'-DKSU_VERSION={ver}', n)
+              if n != t:
+                  p.write_text(n)
+                  touched.append(str(p))
+          if not touched:
+              sys.exit("ERROR: no KSU_VERSION/-DKSU_VERSION in KernelSU/kernel")
+          print("forced KSU_VERSION=%s in:" % ver)
+          print("\n".join("  " + x for x in touched))
+          PY
+          grep -rn -- '-DKSU_VERSION' KernelSU/kernel | head -5
+          grep -rq -- "-DKSU_VERSION=${KSU_VER}" KernelSU/kernel || { echo 'ERROR: version force failed'; exit 1; }
 
-      # 把仓库里自带的 SUSFS v1.5.7 集成（含 fs/ 各 hook、kallsyms hook）整段替换成 v2.4.0。
-      # 补丁由 liyafe 原始树逐文件 diff 生成，自带 1.5.7 的剥离（strip）与 2.4.0 的安装。
-      # 注意：必须用 `git apply`，GNU patch 会静默跳过 fs/dcache.c 那一段
-      # （1.5.7 的 INODE_STATE_SUS_PATH 残留会导致 fs/dcache.c 编译失败）。
+      # 把旧 SukiSU-Ultra 的 hook 整段替换成 Nova 需要的那几个。
+      # CONFIG_KSU_SUSFS=y 时 Nova 自己的 hook 后端（syscall table / branch link /
+      # kprobe）全部编掉，内核源码里的内联回调是唯一入口，缺一个就少一条通路。
+      - name: Apply KSU inline hooks
+        if: matrix.variant != 'vanilla'
+        run: |
+          cd "$KERNEL_SOURCE"
+          rm -rf "$GITHUB_WORKSPACE/.git"
+          if [ "${{ steps.v.outputs.builtin }}" = "1" ]; then
+            git apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/ksu-reboot-hook.patch"
+            git apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/ksu-setresuid-hook.patch"
+            git apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/ksu-execve-hook.patch"
+            echo '--- check ---'
+            grep -n 'ksu_handle_sys_reboot' kernel/reboot.c
+            grep -n 'ksu_handle_setresuid' kernel/sys.c
+            grep -n 'ksu_handle_execveat' fs/exec.c
+          else
+            echo "nova300 self-installs its hooks (sys_enter tracepoint + reboot kprobe); nothing to patch"
+          fi
+
       - name: Nova v3.0.0 4.19 compat
         if: matrix.variant == 'nova300'
         run: |
@@ -169,8 +236,9 @@ jobs:
           # 强制包含兼容头 + 加入 compat 目标
           grep -q 'nova419' $K/Kbuild || printf '\nkernelsu-objs += nova419.o\nccflags-y += -include $(srctree)/drivers/kernelsu/nova419.h\n' >> $K/Kbuild
           tail -5 $K/Kbuild
-      - name: Apply SUSFS 2.4.0 (strip 1.5.7 + devpts hook, install 2.4.0)
-        if: matrix.variant == 'novaFix' || matrix.variant == 'nova300'
+
+      - name: Apply SUSFS 2.4.0 (strip 1.5.7 leftovers + install 2.4.0)
+        if: matrix.variant != 'vanilla'
         run: |
           cd "$KERNEL_SOURCE"
           rm -rf "$GITHUB_WORKSPACE/.git"
@@ -183,17 +251,6 @@ jobs:
           echo '--- susfs version ---'
           grep -m1 'SUSFS_VERSION' include/linux/susfs.h
           grep -n 'obj-$(CONFIG_KSU_SUSFS)' fs/Makefile
-          grep -c 'susfs' fs/namei.c fs/namespace.c
-
-      - name: Apply KSU hooks (supercall entry + setresuid fd install)
-        if: matrix.variant == 'nova240'
-        run: |
-          cd "$KERNEL_SOURCE"
-          rm -rf "$GITHUB_WORKSPACE/.git"
-          git apply -p1 --whitespace=nowarn "$GITHUB_WORKSPACE/susfs/ksu-reboot-hook.patch"
-          git apply -p1 --whitespace=nowarn "$GITHUB_WORKSPACE/susfs/ksu-setresuid-hook.patch"
-          grep -n 'ksu_handle_sys_reboot' kernel/reboot.c
-          grep -n 'ksu_handle_setresuid' kernel/sys.c
 
       - name: Configure
         run: |
@@ -242,7 +299,6 @@ jobs:
 
           # ---- KernelSU ----
           KSU_FEATURES="-e KSU -d KPM -d KSU_DEBUG \
-              -e KSU_HACK_ARM64_BRANCH_LINK \
               -e KSU_LSM_SECURITY_HOOKS \
               -e KSU_FEATURE_ADBROOT \
               -e KSU_HOSTSREDIRECT \
@@ -253,9 +309,7 @@ jobs:
               -d KSU_TAMPER_SYSCALL_TABLE \
               -d KSU_DISABLE_32BIT_HOOKS \
               -e KPROBES"
-          if [ "${{ matrix.variant }}" = "novaFix" ] || [ "${{ matrix.variant }}" = "nova300" ]; then
-            scripts/config --file out/.config $KSU_FEATURES \
-              -e KSU_SUSFS \
+          SUSFS_FEATURES="-e KSU_SUSFS \
               -e KSU_SUSFS_INLINE_HOOK \
               -e KSU_SUSFS_SUS_PATH \
               -e KSU_SUSFS_SUS_MOUNT \
@@ -266,72 +320,26 @@ jobs:
               -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
               -e KSU_SUSFS_OPEN_REDIRECT \
               -e KSU_SUSFS_SUS_MAP \
-              -e KSU_SUSFS_PRIORITY_UID_FILTER
-          elif [ "${{ matrix.variant }}" = "nova300" ]; then
-            # v3.0.0 用 kprobe 拦截 reboot 安装 fd，必须开 KPROBES
-            scripts/config --file out/.config $KSU_FEATURES \
-              -e KSU_SUSFS \
-              -e KSU_SUSFS_INLINE_HOOK \
-              -e KSU_SUSFS_SUS_PATH \
-              -e KSU_SUSFS_SUS_MOUNT \
-              -e KSU_SUSFS_SUS_KSTAT \
-              -e KSU_SUSFS_SPOOF_UNAME \
-              -e KSU_SUSFS_ENABLE_LOG \
-              -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
-              -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
-              -e KSU_SUSFS_OPEN_REDIRECT \
-              -e KSU_SUSFS_SUS_MAP \
-              -e KSU_SUSFS_PRIORITY_UID_FILTER \
-              -e KPROBES
-          elif [ "${{ matrix.variant }}" = "novaT" ]; then
-            # 无 SUSFS，走传统 sys_call_table 劫持 + branch-link（4.19 非 GKI 最可靠的后端）
-            scripts/config --file out/.config $KSU_FEATURES -d KSU_SUSFS \
-              -e KSU_TAMPER_SYSCALL_TABLE \
-              -e KSU_HACK_ARM64_BRANCH_LINK \
-              -d KSU_LSM_SECURITY_HOOKS
-          elif [ "${{ matrix.variant }}" = "nova300" ]; then
-            # v3.0.0 用 kprobe 拦截 reboot 安装 fd，必须开 KPROBES
-            scripts/config --file out/.config $KSU_FEATURES \
-              -e KSU_SUSFS \
-              -e KSU_SUSFS_INLINE_HOOK \
-              -e KSU_SUSFS_SUS_PATH \
-              -e KSU_SUSFS_SUS_MOUNT \
-              -e KSU_SUSFS_SUS_KSTAT \
-              -e KSU_SUSFS_SPOOF_UNAME \
-              -e KSU_SUSFS_ENABLE_LOG \
-              -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
-              -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
-              -e KSU_SUSFS_OPEN_REDIRECT \
-              -e KSU_SUSFS_SUS_MAP \
-              -e KSU_SUSFS_PRIORITY_UID_FILTER \
-              -e KPROBES
-          elif [ "${{ matrix.variant }}" = "nova300" ]; then
-            # v3.0.0 没有 version.mk/susfs.mk 横幅，只能查 .config
-            grep -q '^CONFIG_KSU=y' out/.config || { echo 'ERROR: KSU missing'; exit 1; }
-            grep -q '^CONFIG_KSU_SUSFS=y' out/.config || { echo 'ERROR: SUSFS missing'; exit 1; }
-            grep -q '^CONFIG_KPROBES=y' out/.config || { echo 'ERROR: KPROBES missing'; exit 1; }
-            grep -q '^CONFIG_MILLET=y' out/.config || { echo 'ERROR: MIUI config missing'; exit 1; }
-            if grep -q '^CONFIG_KPM=y' out/.config; then echo 'ERROR: KPM enabled'; exit 1; fi
-          elif [ "${{ matrix.variant }}" = "novaT" ]; then
-            grep -q '^CONFIG_KSU=y' out/.config || { echo 'ERROR: KSU missing'; exit 1; }
-            grep -q '^CONFIG_KSU_TAMPER_SYSCALL_TABLE=y' out/.config || { echo 'ERROR: tamper off'; exit 1; }
-            if grep -q '^CONFIG_KSU_SUSFS=y' out/.config; then echo 'ERROR: SUSFS leaked'; exit 1; fi
-          elif [ "${{ matrix.variant }}" = "novaonly" ]; then
-            scripts/config --file out/.config $KSU_FEATURES -d KSU_SUSFS
-          else
-            scripts/config --file out/.config -d KSU -d KSU_SUSFS -d KPM
-          fi
+              -e KSU_SUSFS_PRIORITY_UID_FILTER"
+
+          case "${{ matrix.variant }}" in
+            vanilla)
+              scripts/config --file out/.config -d KSU -d KSU_SUSFS -d KPM
+              ;;
+            *)
+              # nova300 用 kprobe 拦截 reboot 装 fd，KPROBES 必须开
+              scripts/config --file out/.config $KSU_FEATURES $SUSFS_FEATURES -e KPROBES
+              ;;
+          esac
 
           scripts/config --file out/.config -d LOCALVERSION_AUTO --set-str LOCALVERSION "$LOCALVERSION_SUFFIX"
           make $MAKE_ARGS olddefconfig
           echo '--- key configs ---'
-          grep -E 'CONFIG_KSU|CONFIG_KPM|CONFIG_MILLET|CONFIG_MIGT|CONFIG_XIAOMI_MIUI|CONFIG_MI_RECLAIM|CONFIG_LOCALVERSION|CONFIG_LTO|CONFIG_MODVERSIONS' out/.config | head -40
+          grep -E 'CONFIG_KSU|CONFIG_KPM|CONFIG_MILLET|CONFIG_MIGT|CONFIG_XIAOMI_MIUI|CONFIG_MI_RECLAIM|CONFIG_LOCALVERSION|CONFIG_LTO|CONFIG_MODVERSIONS|CONFIG_KPROBES' out/.config | head -50
 
       - name: Fix codec config.h lookups
         run: |
           cd "$KERNEL_SOURCE"
-          # tfa98xx/tfa9874 等 codec 的 src/*.c 里 #include "config.h"，但文件只在 ../inc/ 下。
-          # 全局 -I 会让两个 codec 抢同一个 config.h，所以逐个复制到自己目录。
           n=0
           for d in techpack/audio/asoc/codecs/*/; do
             if [ -f "$d/inc/config.h" ] && [ -d "$d/src" ] && [ ! -f "$d/src/config.h" ]; then
@@ -364,46 +372,26 @@ jobs:
           echo "KERNEL_RELEASE=$KREL" >> $GITHUB_ENV
           EXPECTED="4.19.157${LOCALVERSION_SUFFIX}"
           [ "$KREL" = "$EXPECTED" ] || { echo "ERROR: version mismatch: got '$KREL' expected '$EXPECTED'"; exit 1; }
-          if [ "${{ matrix.variant }}" = "novaFix" ] || [ "${{ matrix.variant }}" = "nova300" ]; then
-            grep -q 'KPM is disabled' build.log || { echo 'ERROR: KPM enabled'; exit 1; }
-            grep -q 'using SUSFS_INLINE_HOOK' build.log || { echo 'ERROR: not SUSFS inline hook'; exit 1; }
-            grep -q 'SUSFS_VERSION: v2.4.0' build.log || { echo 'ERROR: susfs version is not 2.4.0'; exit 1; }
-            grep -q 'KERNEL_TYPE: Non-GKI' build.log || { echo 'ERROR: not non-GKI'; exit 1; }
-          elif [ "${{ matrix.variant }}" = "nova300" ]; then
-            # v3.0.0 用 kprobe 拦截 reboot 安装 fd，必须开 KPROBES
-            scripts/config --file out/.config $KSU_FEATURES \
-              -e KSU_SUSFS \
-              -e KSU_SUSFS_INLINE_HOOK \
-              -e KSU_SUSFS_SUS_PATH \
-              -e KSU_SUSFS_SUS_MOUNT \
-              -e KSU_SUSFS_SUS_KSTAT \
-              -e KSU_SUSFS_SPOOF_UNAME \
-              -e KSU_SUSFS_ENABLE_LOG \
-              -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
-              -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
-              -e KSU_SUSFS_OPEN_REDIRECT \
-              -e KSU_SUSFS_SUS_MAP \
-              -e KSU_SUSFS_PRIORITY_UID_FILTER \
-              -e KPROBES
-          elif [ "${{ matrix.variant }}" = "nova300" ]; then
-            # v3.0.0 没有 version.mk/susfs.mk 横幅，只能查 .config
-            grep -q '^CONFIG_KSU=y' out/.config || { echo 'ERROR: KSU missing'; exit 1; }
-            grep -q '^CONFIG_KSU_SUSFS=y' out/.config || { echo 'ERROR: SUSFS missing'; exit 1; }
-            grep -q '^CONFIG_KPROBES=y' out/.config || { echo 'ERROR: KPROBES missing'; exit 1; }
-            grep -q '^CONFIG_MILLET=y' out/.config || { echo 'ERROR: MIUI config missing'; exit 1; }
-            if grep -q '^CONFIG_KPM=y' out/.config; then echo 'ERROR: KPM enabled'; exit 1; fi
-          elif [ "${{ matrix.variant }}" = "novaT" ]; then
-            grep -q '^CONFIG_KSU=y' out/.config || { echo 'ERROR: KSU missing'; exit 1; }
-            grep -q '^CONFIG_KSU_TAMPER_SYSCALL_TABLE=y' out/.config || { echo 'ERROR: tamper off'; exit 1; }
-            if grep -q '^CONFIG_KSU_SUSFS=y' out/.config; then echo 'ERROR: SUSFS leaked'; exit 1; fi
-          elif [ "${{ matrix.variant }}" = "novaonly" ]; then
-            grep -q '^CONFIG_KSU=y' out/.config || { echo 'ERROR: KSU missing'; exit 1; }
-            if grep -q '^CONFIG_KSU_SUSFS=y' out/.config; then echo 'ERROR: SUSFS leaked into novaonly'; exit 1; fi
-            grep -q 'KPM is disabled' build.log || { echo 'ERROR: KPM enabled'; exit 1; }
-            grep -q '^CONFIG_MILLET=y' out/.config || { echo 'ERROR: MIUI config missing'; exit 1; }
-          else
-            grep -q '^CONFIG_MILLET=y' out/.config || { echo 'ERROR: MIUI config missing'; exit 1; }
+          grep -q '^CONFIG_MILLET=y' out/.config || { echo 'ERROR: MIUI config missing'; exit 1; }
+
+          if [ "${{ matrix.variant }}" = "vanilla" ]; then
             if grep -q '^CONFIG_KSU=y' out/.config; then echo 'ERROR: KSU leaked into vanilla'; exit 1; fi
+          else
+            grep -q '^CONFIG_KSU=y' out/.config        || { echo 'ERROR: KSU missing'; exit 1; }
+            grep -q '^CONFIG_KPROBES=y' out/.config    || { echo 'ERROR: KPROBES missing'; exit 1; }
+            grep -q '^CONFIG_KSU_SUSFS=y' out/.config  || { echo 'ERROR: SUSFS missing'; exit 1; }
+            if grep -q '^CONFIG_KPM=y' out/.config; then echo 'ERROR: KPM enabled'; exit 1; fi
+            # 编译期的 -D 已经在 Install 步骤断言过；这里再核对一次横幅。
+            # v3.0.0 没有 version.mk 横幅，缺横幅只报警不失败。
+            grep -q "version: ${KSU_VER}" build.log || echo "WARN: no 'version: ${KSU_VER}' banner (v3.0.0 has none)"
+          fi
+
+          if [ "${{ steps.v.outputs.builtin }}" = "1" ]; then
+            # builtin 才有这几条横幅
+            grep -q 'KERNEL_TYPE: Non-GKI' build.log        || { echo 'ERROR: not non-GKI'; exit 1; }
+            grep -q 'using SUSFS_INLINE_HOOK' build.log     || { echo 'ERROR: not SUSFS inline hook'; exit 1; }
+            grep -q 'SUSFS_VERSION: v2.4.0' build.log       || { echo 'ERROR: susfs version is not 2.4.0'; exit 1; }
+            grep -q 'KPM is disabled' build.log             || { echo 'ERROR: KPM enabled'; exit 1; }
           fi
           echo '--- banners ---'
           grep -E '^-- ' build.log | head -20 || true
@@ -412,25 +400,20 @@ jobs:
         run: |
           cd "$KERNEL_SOURCE"
           KREL=$(strings out/arch/arm64/boot/Image | grep -m1 -o 'Linux version [^ ]*' | awk '{print $3}')
-          # 用 AstideLabs 的 AK3 结构：kernels/miui/{Image,dtb,dtbo.img} + flash_generic dtbo
+          # AK3 骨架：只换 Image。dtb / dtbo.img 不再随包（zip 里原来那两份是
+          # AstideLabs 那套留下的静态文件，不是本项目编出来的，会盖掉 ROM 自己的
+          # dtb 并把 dtbo 分区写成一个陌生镜像）。
           AK3="$GITHUB_WORKSPACE/ak3v2"
 
+          rm -rf "$AK3/kernels"
+          mkdir -p "$AK3/kernels/miui"
+          cp out/arch/arm64/boot/Image "$AK3/kernels/miui/Image"
           chmod 755 "$AK3/META-INF/com/google/android/update-binary"
           chmod 755 "$AK3"/tools/*
           chmod 755 "$AK3/anykernel.sh"
-          mkdir -p "$AK3/kernels/miui"
-          cp out/arch/arm64/boot/Image "$AK3/kernels/miui/Image"
           chmod 644 "$AK3/kernels/miui/Image"
-          ls -l "$AK3/kernels/miui"
 
-          case "${{ matrix.variant }}" in
-            nova240) SUFFIX="-Nova240" ;;
-            novaFix)  SUFFIX="-NovaFix" ;;
-            nova300)  SUFFIX="-Nova300" ;;
-            novaonly) SUFFIX="-NovaOnly" ;;
-            novaT)    SUFFIX="-NovaTamper" ;;
-            *)       SUFFIX="-Vanilla" ;;
-          esac
+          SUFFIX="${{ steps.v.outputs.suffix }}"
           ZIP="Kernel_MIUI_${DEVICE}${SUFFIX}_${KREL}_AK3.zip"
           rm -f "$GITHUB_WORKSPACE/$ZIP" "$GITHUB_WORKSPACE/$ZIP.sha256"
           ( cd "$AK3" && zip -r -X "$GITHUB_WORKSPACE/$ZIP" . >/dev/null )
@@ -440,6 +423,7 @@ jobs:
           sha256sum "$ZIP" > "$ZIP.sha256"
           cat "$ZIP.sha256"
           cp "$KERNEL_SOURCE/out/.config" "$GITHUB_WORKSPACE/config-${{ matrix.variant }}.txt"
+
       - name: Upload AK3 artifact
         uses: actions/upload-artifact@v4
         with:

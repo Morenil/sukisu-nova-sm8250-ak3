@@ -1,71 +1,101 @@
 # munch MIUI 内核自动构建（SukiSU-Nova + SUSFS 2.4.0 / Inline Hook）
 
 Xiaomi **munch**（POCO F4 / Redmi K40S，SM8250）MIUI / HyperOS 底包用的内核构建流水线。
-一次运行直接产出**可刷入的 AnyKernel3 zip**，并发布到 Releases。
+一次运行直接产出**可刷入的 AnyKernel3 zip**，并发布到 Actions Artifacts。
 
 ## 产出
 
 | 变体 | 内容 | 用途 |
 |---|---|---|
-| `nova240` | SukiSU-Nova `builtin` + **SUSFS v2.4.0**（SUSFS Inline Hook）+ KPM 关闭 | 日常使用 |
+| `nova240` | SukiSU-Nova `builtin`（zako 源）+ **SUSFS v2.4.0**（inline hook）+ KPM 关闭 | 日常使用 |
+| `nova300` | SukiSU-Nova `v3.0.0` tag + 4.19 compat + SUSFS 2.4.0 | 换一条 hook 实现对照 |
 | `vanilla` | 同源码同配置，但**无 KSU、无 SUSFS** | 对照排查「卡一屏」 |
 
 - 源码：`liyafe1997/kernel_xiaomi_sm8250_mod@android15-lineage22-mod`
-  （用户原内核就是这个仓库编的，版本串 `4.19.325-20260714-f99dda94-perf+`）
-- MIUI 配方：`munch_defconfig` + `build.sh` 里的 MIUI 配置块 + `miui/patch-dts.sh` 的 DTS 面板补丁
-- 工具链：LineageOS `clang-r416183b`（clang 12）+ GNU binutils（与原构建机同代；之前的 Ubuntu clang 21 构建会卡一屏，已换掉）
-- 版本串固定为 `4.19.325-20260714-f99dda94-perf+`，与 ROM 里厂商 `.ko` 的 vermagic 一致
-- SUSFS：v2.4.0，通过 `susfs/susfs-2.4.0-liyafe.patch` **整段剥离** 仓库自带的 v1.5.7 集成后再安装
-  （`CONFIG_KSU_SUSFS=y` 时 Nova 唯一后端就是 `SUSFS_INLINE_HOOK`，构建日志会打印）
-- 打包：`ak3/` 里的 AnyKernel3 骨架 + 新编 `Image`
+- 工具链：LineageOS `clang-r416183b`（clang 12）+ GNU binutils
+- 版本串固定为 `4.19.157-perf+`，与 ROM 里厂商 `.ko` 的 vermagic 一致
+- 内核里编进去的 `KSU_VERSION`：由 `env.KSU_VER` 统一决定（当前 `35138`）。
+  管理器有最低版本要求，低于它的内核会被当成“版本过低 / 不可用”。
+
+## 刷完没 root 的三个原因（已修）
+
+### 1. Nova 的 execve 回调被 strip 掉了，没人补回来
+
+`CONFIG_KSU_SUSFS=y` 时，Nova 会把自己的 hook 后端（`sys_call_table` /
+`arm64 branch-link` / kprobe）**全部编掉**，只依赖内核源码里的内联回调
+（Nova Kconfig 原文：*the three KSU hook backends stay available for builds
+without SUSFS*）。`susfs/strip-1.5.7.js` 会把整棵树里所有 `#ifdef CONFIG_KSU*`
+块删掉，而 `susfs-2.4.0-liyafe-additions.patch` 只补回 `susfs_*` 调用，
+`fs/exec.c` 的 execve 回调从缺。
+
+现在补上了 `susfs/ksu-execve-hook.patch`（`do_execve` / `compat_do_execve`，
+用 Nova 的 `ksu_su_compat_enabled` + `ksu_handle_execveat(_sucompat)`），
+与已有的 `ksu-reboot-hook.patch`、`ksu-setresuid-hook.patch` 配套。
+`nova300` 走自己的 tracepoint + kprobe，不需要这些补丁。
+
+### 2. 版本号改在了不生效的文件上
+
+builtin 的 in-tree 构建走 `kernel/Kbuild` + `kernel/kbuild-config/version.mk`
+（kbuild 优先用 `Kbuild`，`Makefile` 被忽略），原来的
+`sed ... KernelSU/kernel/Makefile` 其实什么都没改：
+构建日志里仍是 `-- SukiSU-Nova version: 30007`。现在在
+`version.mk` 的 `KSU_VERSION :=` 和 `-DKSU_VERSION=` 两处同时改，
+并且 `grep` 断言改成功，否则构建直接失败。
+
+### 3. AK3 可能“刷了个寂寞”
+
+`ak3v2/anykernel.sh` 原来用 `/system/build.prop` 的 `ro.build.flavor` 判断 ROM：
+从内核刷写 App / recovery 刷入时 `/system` 通常没挂载，取不到值 → 走 `aosp`
+分支 → `There is no kernel files for AOSP ROM in this zip!` 退出，boot 一个字节
+都没写，开机还是旧内核（自然没有 root）。另外 `ak3-core.sh` 在
+`/postinstall/tmp` 存在时会把 `SLOT` 翻到 **inactive**（那是 OTA 用的逻辑），
+从系统里刷 boot 会写到另一个槽。
+
+现在：
+
+- ROM 判定取 `ro.build.flavor` 的多来源（`/system`、`/system_root/system`、`/vendor`、`getprop`），
+  取不到就按 `miui`，并且按 zip 里实际存在的 `kernels/*/Image` 兜底；
+- `SLOT_SELECT=active`，永远写当前活动槽；
+- **只刷 `Image`**：不再把 `ak3v2/kernels/miui/dtb`、`dtbo.img` 打进包
+  （那两份是 AstideLabs 那套留下的静态文件，不是本流水线编出来的，
+  会覆盖 ROM 自己的 dtb、并往 dtbo 分区写一个陌生镜像），
+  boot.img 原有的 dtb 由 `magiskboot` 原样保留。
 
 ## 怎么用
 
-1. 打开仓库 **Actions** → 左侧 `Build munch MIUI kernel` → **Run workflow**
-2. 等约 45–60 分钟，产物：
-   - **Releases**：`munch-miui-<variant>-<版本串>-<run号>`，带 `.zip` 和 `.sha256`
-   - **Artifacts**：`AK3-<variant>-<版本串>`、`buildlog-<variant>-<run号>`（含 `build.log` 与 `out/.config`）
-3. 用支持 AnyKernel3 的 recovery / 内核刷写 App 刷入。**刷前备份 boot**，AK3 只改 boot。
+1. Actions → `Build munch MIUI kernel` → **Run workflow**
+2. 约 45–60 分钟，产物在 **Artifacts**：`AK3-<variant>-4.19.157-perf+`、`buildlog-<variant>-<run号>`
+3. 用支持 AnyKernel3 的 recovery / 内核刷写 App 刷入。**刷前备份 boot**。
 
-推送 `ak3/**`、`miui/**`、`susfs/**` 的改动会自动触发构建。
+## 刷完怎么确认到底有没有生效
 
-## 验证点（CI 里自动断言）
-
-`nova240` 构建日志必须出现：
-
-```
--- KERNEL_TYPE: Non-GKI
--- KPM is disabled
--- SUSFS_VERSION: v2.4.0
--- using SUSFS_INLINE_HOOK
-```
-
-且 `strings Image` 里的版本串必须等于 `4.19.325-20260714-f99dda94-perf+`。
+1. 设置 → 关于手机 → 内核版本，应含 `4.19.157-perf+`；
+2. 刷写时看日志里有没有 `-> Kernel: .../kernels/miui/Image` 和 `Flashing image`；
+   出现 `Aborting` 就说明没写进去；
+3. 管理器里“内核”一栏的版本号应等于 `KSU_VER`（35138）；显示“未安装”说明
+   内核没被替换或 KSU 没起来；
+4. 有 root 后 `dmesg | grep -i ksu` 能看到
+   `welcome to KernelSU version 35138` / `install fd for manager`。
 
 ## 卡一屏排查
 
-如果刷完仍停在第一屏：
-
 1. 先刷 `vanilla`。它能进系统 → 问题出在 KSU/SUSFS；它也卡 → 问题在基础构建/打包。
-2. 取内核日志（pstore 掉电保留，重启后还在）：
-   - 进 TWRP/OrangeFox，或刷回原内核后开机：
+2. 取内核日志（pstore 掉电保留）：
    - `adb shell su -c 'cat /sys/fs/pstore/console-ramoops-0'`（或 recovery 里 `adb pull /sys/fs/pstore`）
-3. 把日志里最后 100 行贴回来，能直接定位 panic 点。
 
 ## 想改东西改哪里
 
 | 想改什么 | 改哪里 |
 |---|---|
-| 源码仓库/分支 | `.github/workflows/build.yml` 的 `BASE_REPO` / `BASE_REF` |
-| MIUI 配置块 | workflow `Configure` 步骤里的 `scripts/config` 那一段（顺序与 liyafe `build.sh` 保持一致） |
-| 开/关 SUSFS 子功能 | `Configure` 步骤里的 `-e KSU_SUSFS_*` |
-| SUSFS 版本 | 替换 `susfs/susfs-2.4.0-liyafe.patch` |
-| SukiSU 版本 | `Install SukiSU-Nova` 步骤里的 `-b builtin`（或改成某个 tag） |
-| AK3 行为（设备校验等） | `ak3/anykernel.sh` |
-| 版本号后缀 | workflow 里的 `LOCALVERSION_SUFFIX` |
+| 源码仓库/分支 | workflow 的 `BASE_REPO` / `BASE_REF` |
+| MIUI 配置块 | workflow `Configure` 里的 `scripts/config` 段 |
+| 开/关 SUSFS 子功能 | `Configure` 里的 `SUSFS_FEATURES` |
+| SUSFS 版本 | 替换 `susfs/susfs-2.4.0-liyafe-additions.patch` |
+| SukiSU 版本 | `Resolve variant` 里的 `url` / `ref` |
+| 内核自报的 KSU 版本 | workflow `env.KSU_VER` |
+| AK3 行为 | `ak3v2/anykernel.sh` |
 
 ## 已知说明
 
-- 该源码树就是 MIUI 底包内核的来源，但**不含** `CONFIG_MODULE_SIG` 的签名密钥；
-  `MODULE_SIG` 保持默认（非 FORCE），厂商 `.ko` 可正常加载。
+- 该源码树不含 `CONFIG_MODULE_SIG` 的签名密钥；`MODULE_SIG` 保持默认（非 FORCE）。
 - `anykernel.sh` 已按 munch 做设备校验（`device.name1=munch`、`device.name2=munchin`）。
