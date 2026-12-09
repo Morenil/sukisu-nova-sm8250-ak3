@@ -2,7 +2,7 @@ name: Build munch MIUI kernel
 
 # 目标：Xiaomi munch (POCO F4 / Redmi K40S, SM8250) 的 MIUI/HyperOS 底包内核
 # 产物：
-#   nova240 = SukiSU-Nova builtin + SUSFS 2.4.0（inline hook）
+#   SukiSU  = SukiSU-Nova builtin + SUSFS 2.4.0（inline hook）
 #   nova300 = SukiSU-Nova v3.0.0 tag + 4.19 compat + SUSFS 2.4.0
 #   vanilla = 不装 KSU / SUSFS，纯内核（对照组）
 #
@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [vanilla, nova240, nova300]
+        variant: [vanilla, SukiSU, nova300]
     steps:
       - name: Maximize build space
         uses: easimon/maximize-build-space@master
@@ -72,11 +72,11 @@ jobs:
         id: v
         run: |
           case "${{ matrix.variant }}" in
-            nova240)
+            SukiSU)
               echo "url=https://git.zako.shirkneko.top:20004/shirkneko/SukiSU" >> "$GITHUB_OUTPUT"
               echo "ref=builtin" >> "$GITHUB_OUTPUT"
               echo "builtin=1" >> "$GITHUB_OUTPUT"
-              echo "suffix=-Nova240" >> "$GITHUB_OUTPUT"
+              echo "suffix=-SukiSU" >> "$GITHUB_OUTPUT"
               ;;
             nova300)
               echo "url=https://github.com/SukiSU-Nova/SukiSU-Nova.git" >> "$GITHUB_OUTPUT"

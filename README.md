@@ -7,7 +7,7 @@ Xiaomi **munch**（POCO F4 / Redmi K40S，SM8250）MIUI / HyperOS 底包用的�
 
 | 变体 | 内容 | 用途 |
 |---|---|---|
-| `nova240` | SukiSU-Nova `builtin`（zako 源）+ **SUSFS v2.4.0**（inline hook）+ KPM 关闭 | 日常使用 |
+| `SukiSU` | SukiSU-Nova `builtin`（zako 源）+ **SUSFS v2.4.0**（inline hook）+ KPM 关闭 | 日常使用 |
 | `nova300` | SukiSU-Nova `v3.0.0` tag + 4.19 compat + SUSFS 2.4.0 | 换一条 hook 实现对照 |
 | `vanilla` | 同源码同配置，但**无 KSU、无 SUSFS** | 对照排查「卡一屏」 |
 
@@ -65,7 +65,7 @@ builtin 的 in-tree 构建走 `kernel/Kbuild` + `kernel/kbuild-config/version.mk
 
 1. Actions → `Build munch MIUI kernel` → **Run workflow**
 2. 约 45–60 分钟，产物在 **Artifacts**：
-   - `Kernel_MIUI_munch-<Suffix>_4.19.157-perf+_AK3.zip`（刷这个，`Suffix` = `Nova240` / `Nova300` / `Vanilla`）
+   - `Kernel_MIUI_munch-<Suffix>_4.19.157-perf+_AK3.zip`（刷这个，`Suffix` = `SukiSU` / `Nova300` / `Vanilla`）
    - `buildlog-<variant>-<run号>`（含 `build.log` 和 `out/.config`）
 3. 用支持 AnyKernel3 的 recovery / 内核刷写 App 刷入。**刷前备份 boot**。
 
