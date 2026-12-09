@@ -3,7 +3,6 @@ name: Build munch MIUI kernel
 # 目标：Xiaomi munch (POCO F4 / Redmi K40S, SM8250) 的 MIUI/HyperOS 底包内核
 # 产物：
 #   SukiSU  = SukiSU-Nova builtin + SUSFS 2.4.0（inline hook）
-#   nova300 = SukiSU-Nova v3.0.0 tag + 4.19 compat + SUSFS 2.4.0
 #   vanilla = 不装 KSU / SUSFS，纯内核（对照组）
 #
 # 源码：liyafe1997/kernel_xiaomi_sm8250_mod@android15-lineage22-mod
@@ -45,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [vanilla, SukiSU, nova300]
+        variant: [vanilla, SukiSU]
     steps:
       - name: Maximize build space
         uses: easimon/maximize-build-space@master
@@ -77,12 +76,6 @@ jobs:
               echo "ref=builtin" >> "$GITHUB_OUTPUT"
               echo "builtin=1" >> "$GITHUB_OUTPUT"
               echo "suffix=-SukiSU" >> "$GITHUB_OUTPUT"
-              ;;
-            nova300)
-              echo "url=https://github.com/SukiSU-Nova/SukiSU-Nova.git" >> "$GITHUB_OUTPUT"
-              echo "ref=v3.0.0" >> "$GITHUB_OUTPUT"
-              echo "builtin=0" >> "$GITHUB_OUTPUT"
-              echo "suffix=-Nova300" >> "$GITHUB_OUTPUT"
               ;;
             *)
               echo "builtin=0" >> "$GITHUB_OUTPUT"
@@ -208,34 +201,13 @@ jobs:
         run: |
           cd "$KERNEL_SOURCE"
           rm -rf "$GITHUB_WORKSPACE/.git"
-          if [ "${{ steps.v.outputs.builtin }}" = "1" ]; then
-            git apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/ksu-reboot-hook.patch"
-            git apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/ksu-setresuid-hook.patch"
-            git apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/ksu-execve-hook.patch"
-            echo '--- check ---'
-            grep -n 'ksu_handle_sys_reboot' kernel/reboot.c
-            grep -n 'ksu_handle_setresuid' kernel/sys.c
-            grep -n 'ksu_handle_execveat' fs/exec.c
-          else
-            echo "nova300 self-installs its hooks (sys_enter tracepoint + reboot kprobe); nothing to patch"
-          fi
-
-      - name: Nova v3.0.0 4.19 compat
-        if: matrix.variant == 'nova300'
-        run: |
-          cd "$KERNEL_SOURCE"
-          K=KernelSU/kernel
-          cp "$GITHUB_WORKSPACE/susfs/nova419.h" "$K/nova419.h"
-          cp "$GITHUB_WORKSPACE/susfs/nova419.c" "$K/nova419.c"
-          # 4.19 没有这些头文件
-          grep -rl 'linux/minmax\.h' $K | xargs -r sed -i 's|<linux/minmax\.h>|<linux/kernel.h>|'
-          grep -rl 'linux/hex\.h'    $K | xargs -r sed -i 's|<linux/hex\.h>|<linux/kernel.h>|'
-          grep -rl 'linux/pgtable\.h' $K | xargs -r sed -i 's|<linux/pgtable\.h>|<asm/pgtable.h>|'
-          # 4.19 没有 MODULE_IMPORT_NS 的用法
-          sed -i '/^MODULE_IMPORT_NS(/d' $K/core/init.c
-          # 强制包含兼容头 + 加入 compat 目标
-          grep -q 'nova419' $K/Kbuild || printf '\nkernelsu-objs += nova419.o\nccflags-y += -include $(srctree)/drivers/kernelsu/nova419.h\n' >> $K/Kbuild
-          tail -5 $K/Kbuild
+          git apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/ksu-reboot-hook.patch"
+          git apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/ksu-setresuid-hook.patch"
+          git apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/ksu-execve-hook.patch"
+          echo '--- check ---'
+          grep -n 'ksu_handle_sys_reboot' kernel/reboot.c
+          grep -n 'ksu_handle_setresuid' kernel/sys.c
+          grep -n 'ksu_handle_execveat' fs/exec.c
 
       - name: Apply SUSFS 2.4.0 (strip 1.5.7 leftovers + install 2.4.0)
         if: matrix.variant != 'vanilla'
@@ -327,7 +299,6 @@ jobs:
               scripts/config --file out/.config -d KSU -d KSU_SUSFS -d KPM
               ;;
             *)
-              # nova300 用 kprobe 拦截 reboot 装 fd，KPROBES 必须开
               scripts/config --file out/.config $KSU_FEATURES $SUSFS_FEATURES -e KPROBES
               ;;
           esac
@@ -381,9 +352,7 @@ jobs:
             grep -q '^CONFIG_KPROBES=y' out/.config    || { echo 'ERROR: KPROBES missing'; exit 1; }
             grep -q '^CONFIG_KSU_SUSFS=y' out/.config  || { echo 'ERROR: SUSFS missing'; exit 1; }
             if grep -q '^CONFIG_KPM=y' out/.config; then echo 'ERROR: KPM enabled'; exit 1; fi
-            # 编译期的 -D 已经在 Install 步骤断言过；这里再核对一次横幅。
-            # v3.0.0 没有 version.mk 横幅，缺横幅只报警不失败。
-            grep -q "version: ${KSU_VER}" build.log || echo "WARN: no 'version: ${KSU_VER}' banner (v3.0.0 has none)"
+            grep -q "version: ${KSU_VER}" build.log || { echo "ERROR: kernel KSU version is not ${KSU_VER}"; grep -m3 'version:' build.log || true; exit 1; }
           fi
 
           if [ "${{ steps.v.outputs.builtin }}" = "1" ]; then

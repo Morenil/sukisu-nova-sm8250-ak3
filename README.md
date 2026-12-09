@@ -8,7 +8,6 @@ Xiaomi **munch**（POCO F4 / Redmi K40S，SM8250）MIUI / HyperOS 底包用的�
 | 变体 | 内容 | 用途 |
 |---|---|---|
 | `SukiSU` | SukiSU-Nova `builtin`（zako 源）+ **SUSFS v2.4.0**（inline hook）+ KPM 关闭 | 日常使用 |
-| `nova300` | SukiSU-Nova `v3.0.0` tag + 4.19 compat + SUSFS 2.4.0 | 换一条 hook 实现对照 |
 | `vanilla` | 同源码同配置，但**无 KSU、无 SUSFS** | 对照排查「卡一屏」 |
 
 - 源码：`liyafe1997/kernel_xiaomi_sm8250_mod@android15-lineage22-mod`
@@ -31,7 +30,6 @@ without SUSFS*）。`susfs/strip-1.5.7.js` 会把整棵树里所有 `#ifdef CONF
 现在补上了 `susfs/ksu-execve-hook.patch`（`do_execve` / `compat_do_execve`，
 用 Nova 的 `ksu_su_compat_enabled` + `ksu_handle_execveat(_sucompat)`），
 与已有的 `ksu-reboot-hook.patch`、`ksu-setresuid-hook.patch` 配套。
-`nova300` 走自己的 tracepoint + kprobe，不需要这些补丁。
 
 ### 2. 版本号改在了不生效的文件上
 
@@ -65,7 +63,7 @@ builtin 的 in-tree 构建走 `kernel/Kbuild` + `kernel/kbuild-config/version.mk
 
 1. Actions → `Build munch MIUI kernel` → **Run workflow**
 2. 约 45–60 分钟，产物在 **Artifacts**：
-   - `Kernel_MIUI_munch-<Suffix>_4.19.157-perf+_AK3.zip`（刷这个，`Suffix` = `SukiSU` / `Nova300` / `Vanilla`）
+   - `Kernel_MIUI_munch-<Suffix>_4.19.157-perf+_AK3.zip`（刷这个，`Suffix` = `SukiSU` / `Vanilla`）
    - `buildlog-<variant>-<run号>`（含 `build.log` 和 `out/.config`）
 3. 用支持 AnyKernel3 的 recovery / 内核刷写 App 刷入。**刷前备份 boot**。
 
