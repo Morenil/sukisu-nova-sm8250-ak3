@@ -32,6 +32,21 @@ without SUSFS*）。`susfs/strip-1.5.7.js` 会把整棵树里所有 `#ifdef CONF
 用 Nova 的 `ksu_su_compat_enabled` + `ksu_handle_execveat(_sucompat)`），
 与已有的 `ksu-reboot-hook.patch`、`ksu-setresuid-hook.patch` 配套。
 
+**SUSFS 模式下内核只需要这三类回调**（对着 `shirkneko/SukiSU@builtin` 的源码核过）：
+
+| 回调 | 位置 | 作用 |
+|---|---|---|
+| `ksu_handle_execveat(_sucompat)` | `fs/exec.c` | 接管 `su` / `ksud` 的 exec，拿到 root |
+| `ksu_handle_setresuid` | `kernel/sys.c` | 给管理器进程装 `[ksu_driver]` fd，管理器才“看见”内核 |
+| `ksu_handle_sys_reboot` | `kernel/reboot.c` | 老流程通过 reboot magic 装 fd |
+
+`ksu_handle_stat` / `ksu_handle_faccessat` 在 SUSFS 分支里的签名是
+`struct filename **`，必须在 `getname` 之后调用、并且被改写的名字要参与后续查找；
+4.19 的 syscall 包装层只有用户态指针，硬接过去既编不过也不会生效。
+它们只影响“把 su 伪装成 sh”的检测对抗，不影响 root 本身。
+
+CI 里加了 ABI 断言：上面几个符号的签名一旦上游改动，构建立刻失败。
+
 ### 2. 版本号改在了不生效的文件上
 
 builtin 的 in-tree 构建走 `kernel/Kbuild` + `kernel/kbuild-config/version.mk`
