@@ -12,7 +12,8 @@ Xiaomi **munch**（POCO F4 / Redmi K40S，SM8250）MIUI / HyperOS 底包用的�
 
 - 源码：`liyafe1997/kernel_xiaomi_sm8250_mod@android15-lineage22-mod`
 - 工具链：LineageOS `clang-r416183b`（clang 12）+ GNU binutils
-- 版本串固定为 `4.19.157-perf+`，与 ROM 里厂商 `.ko` 的 vermagic 一致
+- 版本串固定为 `4.19.157-Ikun-KirinNova`（由 workflow 的 `LOCALVERSION_SUFFIX` 决定）。
+  注意：它和 ROM 里厂商 `.ko` 的 vermagic 不再一致，厂商模块可能因此加载失败。
 - 内核里编进去的 `KSU_VERSION`：由 `env.KSU_VER` 统一决定（当前 `35138`）。
   管理器有最低版本要求，低于它的内核会被当成“版本过低 / 不可用”。
 
@@ -63,13 +64,13 @@ builtin 的 in-tree 构建走 `kernel/Kbuild` + `kernel/kbuild-config/version.mk
 
 1. Actions → `Build munch MIUI kernel` → **Run workflow**
 2. 约 45–60 分钟，产物在 **Artifacts**：
-   - `Kernel_MIUI_munch-<Suffix>_4.19.157-perf+_AK3.zip`（刷这个，`Suffix` = `SukiSU` / `Vanilla`）
+   - `Kernel_MIUI_munch-<Suffix>_4.19.157-Ikun-KirinNova_AK3.zip`（刷这个，`Suffix` = `SukiSU` / `Vanilla`）
    - `buildlog-<variant>-<run号>`（含 `build.log` 和 `out/.config`）
 3. 用支持 AnyKernel3 的 recovery / 内核刷写 App 刷入。**刷前备份 boot**。
 
 ## 刷完怎么确认到底有没有生效
 
-1. 设置 → 关于手机 → 内核版本，应含 `4.19.157-perf+`；
+1. 设置 → 关于手机 → 内核版本，应含 `4.19.157-Ikun-KirinNova`；
 2. 刷写时看日志里有没有 `-> Kernel: .../kernels/miui/Image` 和 `Flashing image`；
    出现 `Aborting` 就说明没写进去；
 3. 管理器里“内核”一栏的版本号应等于 `KSU_VER`（35138）；显示“未安装”说明

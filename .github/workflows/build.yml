@@ -32,7 +32,7 @@ env:
   BASE_REF: android15-lineage22-mod
   DEVICE: munch
   # 与 ROM 里厂商 .ko 的 vermagic 完全一致，不能改。
-  LOCALVERSION_SUFFIX: '-perf+'
+  LOCALVERSION_SUFFIX: '-Ikun-KirinNova'
   # 内核里编进去的 KSU_VERSION。管理器有最低版本要求，低于它的内核会被判定为
   # “不可用/版本过低”，表现就是刷完以后管理器看不到 root。
   KSU_VER: '35138'
