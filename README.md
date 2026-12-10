@@ -58,7 +58,7 @@ builtin 的 in-tree 构建走 `kernel/Kbuild` + `kernel/kbuild-config/version.mk
 
 ### 3. AK3 可能“刷了个寂寞”
 
-`ak3v2/anykernel.sh` 原来用 `/system/build.prop` 的 `ro.build.flavor` 判断 ROM：
+`ak3/anykernel.sh` 原来用 `/system/build.prop` 的 `ro.build.flavor` 判断 ROM：
 从内核刷写 App / recovery 刷入时 `/system` 通常没挂载，取不到值 → 走 `aosp`
 分支 → `There is no kernel files for AOSP ROM in this zip!` 退出，boot 一个字节
 都没写，开机还是旧内核（自然没有 root）。另外 `ak3-core.sh` 在
@@ -70,7 +70,7 @@ builtin 的 in-tree 构建走 `kernel/Kbuild` + `kernel/kbuild-config/version.mk
 - ROM 判定取 `ro.build.flavor` 的多来源（`/system`、`/system_root/system`、`/vendor`、`getprop`），
   取不到就按 `miui`，并且按 zip 里实际存在的 `kernels/*/Image` 兜底；
 - `SLOT_SELECT=active`，永远写当前活动槽；
-- **只刷 `Image`**：不再把 `ak3v2/kernels/miui/dtb`、`dtbo.img` 打进包
+- **只刷 `Image`**：不再把 `dtb`、`dtbo.img` 打进包
   （那两份是 AstideLabs 那套留下的静态文件，不是本流水线编出来的，
   会覆盖 ROM 自己的 dtb、并往 dtbo 分区写一个陌生镜像），
   boot.img 原有的 dtb 由 `magiskboot` 原样保留。
@@ -110,7 +110,7 @@ builtin 的 in-tree 构建走 `kernel/Kbuild` + `kernel/kbuild-config/version.mk
 | SUSFS 版本 | 替换 `susfs/susfs-2.4.0-liyafe-additions.patch` |
 | SukiSU 版本 | `Resolve variant` 里的 `url` / `ref` |
 | 内核自报的 KSU 版本 | workflow `env.KSU_VER` |
-| AK3 行为 | `ak3v2/anykernel.sh` |
+| AK3 行为 | `ak3/anykernel.sh` |
 
 ## 已知说明
 

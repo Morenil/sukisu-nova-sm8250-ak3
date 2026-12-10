@@ -14,7 +14,6 @@ on:
     branches: [main]
     paths:
       - 'ak3/**'
-      - 'ak3v2/**'
       - 'miui/**'
       - 'susfs/**'
 
@@ -384,7 +383,7 @@ jobs:
           # AK3 骨架：只换 Image。dtb / dtbo.img 不再随包（zip 里原来那两份是
           # AstideLabs 那套留下的静态文件，不是本项目编出来的，会盖掉 ROM 自己的
           # dtb 并把 dtbo 分区写成一个陌生镜像）。
-          AK3="$GITHUB_WORKSPACE/ak3v2"
+          AK3="$GITHUB_WORKSPACE/ak3"
 
           rm -rf "$AK3/kernels"
           mkdir -p "$AK3/kernels/miui"
