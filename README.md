@@ -64,7 +64,7 @@ builtin 的 in-tree 构建走 `kernel/Kbuild` + `kernel/kbuild-config/version.mk
 
 1. Actions → `Build munch MIUI kernel` → **Run workflow**
 2. 约 45–60 分钟，产物在 **Artifacts**：
-   - 刷机包（`Suffix` = `SukiSU-Nova-SUSFS` / `Vanilla`，`date` = UTC 构建日期，`ver` = 管理器版本号，取 SukiSU 源 latest release tag，取不到时用 `KSU_VER`）：
+   - 刷机包（`Suffix` = `SukiSU-Nova-SUSFS` / `Vanilla`，`date` = UTC 构建日期，`ver` = 管理器显示的 KSU 版本号数字，即 `KSU_VER` = `35138`）：
      `Kernel_MIUI_munch_<Suffix>_<date>_<ver>_anykernel3.zip`
    - `buildlog-<variant>-<run号>`（含 `build.log` 和 `out/.config`）
 3. 用支持 AnyKernel3 的 recovery / 内核刷写 App 刷入。**刷前备份 boot**。
