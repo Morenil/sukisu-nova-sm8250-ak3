@@ -36,6 +36,8 @@ env:
   # 内核里编进去的 KSU_VERSION。管理器有最低版本要求，低于它的内核会被判定为
   # “不可用/版本过低”，表现就是刷完以后管理器看不到 root。
   KSU_VER: '35138'
+  # 管理器版本号取自 SukiSU 源的 latest release tag
+  MANAGER_API: https://git.zako.shirkneko.top:20004/api/v1/repos/shirkneko/SukiSU
 
 jobs:
   build:
@@ -75,13 +77,22 @@ jobs:
               echo "url=https://git.zako.shirkneko.top:20004/shirkneko/SukiSU" >> "$GITHUB_OUTPUT"
               echo "ref=builtin" >> "$GITHUB_OUTPUT"
               echo "builtin=1" >> "$GITHUB_OUTPUT"
-              echo "suffix=-SukiSU" >> "$GITHUB_OUTPUT"
               ;;
             *)
               echo "builtin=0" >> "$GITHUB_OUTPUT"
-              echo "suffix=-Vanilla" >> "$GITHUB_OUTPUT"
               ;;
           esac
+
+      - name: Resolve manager version
+        run: |
+          TAG=$(curl -fsS --max-time 20 "$MANAGER_API/releases/latest" 2>/dev/null \
+                | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tag_name",""))' 2>/dev/null || true)
+          TAG=${TAG#v}
+          TAG=$(printf '%s' "$TAG" | tr -c 'A-Za-z0-9._-' '_')
+          # 取不到时退回内核 KSU 版本号，至少名字里还有个版本
+          [ -n "$TAG" ] || TAG="${KSU_VER:-unknown}"
+          echo "MANAGER_VER=$TAG" >> "$GITHUB_ENV"
+          echo "manager version: $TAG"
 
       - name: Download kernel source
         run: |
@@ -382,8 +393,12 @@ jobs:
           chmod 755 "$AK3/anykernel.sh"
           chmod 644 "$AK3/kernels/miui/Image"
 
-          SUFFIX="${{ steps.v.outputs.suffix }}"
-          ZIP="Kernel_MIUI_${DEVICE}${SUFFIX}_${KREL}_AK3.zip"
+          BUILD_DATE=$(date -u +%Y%m%d)
+          case "${{ matrix.variant }}" in
+            SukiSU) VARIANT_NAME="SukiSU-Nova-SUSFS" ;;
+            *)      VARIANT_NAME="Vanilla" ;;
+          esac
+          ZIP="Kernel_MIUI_${DEVICE}_${VARIANT_NAME}_${BUILD_DATE}_${MANAGER_VER}_anykernel3.zip"
           rm -f "$GITHUB_WORKSPACE/$ZIP" "$GITHUB_WORKSPACE/$ZIP.sha256"
           ( cd "$AK3" && zip -r -X "$GITHUB_WORKSPACE/$ZIP" . >/dev/null )
           cd "$GITHUB_WORKSPACE"
