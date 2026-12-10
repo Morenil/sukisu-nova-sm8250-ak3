@@ -380,7 +380,8 @@ jobs:
           chmod 755 "$AK3/anykernel.sh"
           chmod 644 "$AK3/kernels/miui/Image"
 
-          BUILD_DATE=$(date -u +%Y%m%d)
+          # 构建当天日期（按北京时间，避免 UTC 在凌晨把 12 号写成 11 号）
+          BUILD_DATE=$(TZ=Asia/Shanghai date +%Y%m%d)
           case "${{ matrix.variant }}" in
             SukiSU) VARIANT_NAME="SukiSU-Nova-SUSFS" ;;
             *)      VARIANT_NAME="Vanilla" ;;
