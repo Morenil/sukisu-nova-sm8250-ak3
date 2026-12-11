@@ -400,6 +400,8 @@ jobs:
             *)      VARIANT_NAME="Vanilla" ;;
           esac
           ZIP="Kernel_MIUI_${DEVICE}_${VARIANT_NAME}_${BUILD_DATE}_${KSU_VER}_anykernel3.zip"
+          # 附件名跟压缩包名保持一致（去掉 .zip）
+          echo "ARTIFACT_NAME=${ZIP%.zip}" >> "$GITHUB_ENV"
           rm -f "$GITHUB_WORKSPACE/$ZIP" "$GITHUB_WORKSPACE/$ZIP.sha256"
           ( cd "$AK3" && zip -r -X "$GITHUB_WORKSPACE/$ZIP" . >/dev/null )
           cd "$GITHUB_WORKSPACE"
@@ -412,7 +414,7 @@ jobs:
       - name: Upload AK3 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AK3-${{ matrix.variant }}-${{ env.KERNEL_RELEASE }}
+          name: ${{ env.ARTIFACT_NAME }}
           path: |
             ${{ github.workspace }}/*.zip
             ${{ github.workspace }}/*.sha256
