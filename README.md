@@ -79,8 +79,11 @@ builtin 的 in-tree 构建走 `kernel/Kbuild` + `kernel/kbuild-config/version.mk
 
 1. Actions → `Build munch MIUI kernel` → **Run workflow**
 2. 约 45–60 分钟，产物在 **Artifacts**：
-   - 刷机包（`Suffix` = `SukiSU-Nova-SUSFS` / `Vanilla`，`date` = 构建当天日期（Asia/Shanghai），`ver` = 管理器显示的 KSU 版本号数字，即 `KSU_VER` = `35138`）：
-     `Kernel_MIUI_munch_<Suffix>_<date>_<ver>_anykernel3.zip`
+   - 下载的附件（GitHub 打的包，名字里不带 CRC32）：
+     `Kernel_MIUI_munch_<Suffix>_<date>_anykernel3.zip`
+   - 里面真正刷的 AK3（名字末尾是它自己的 CRC32）：
+     `Kernel_MIUI_munch_<Suffix>_<date>_anykernel3_<CRC32>.zip`
+     （`Suffix` = `SukiSU-Nova-SUSFS` / `Vanilla`，`date` = 构建当天日期，`CRC32` = 整包标准 CRC-32 的大写 8 位十六进制）
    - `buildlog-<variant>-<run号>`（含 `build.log` 和 `out/.config`）
 3. 用支持 AnyKernel3 的 recovery / 内核刷写 App 刷入。**刷前备份 boot**。
 
