@@ -1,13 +1,5 @@
 name: Build munch MIUI kernel
 
-# 目标：Xiaomi munch (POCO F4 / Redmi K40S, SM8250) 的 MIUI/HyperOS 底包内核
-# 产物：
-#   SukiSU  = SukiSU-Nova builtin + SUSFS 2.4.0（inline hook）
-#   vanilla = 不装 KSU / SUSFS，纯内核（对照组）
-#
-# 源码：liyafe1997/kernel_xiaomi_sm8250_mod@android15-lineage22-mod
-# 工具链：LineageOS clang-r416183b（clang 12）+ GNU binutils 交叉
-
 on:
   workflow_dispatch:
   push:
@@ -30,10 +22,7 @@ env:
   BASE_REPO: liyafe1997/kernel_xiaomi_sm8250_mod
   BASE_REF: android15-lineage22-mod
   DEVICE: munch
-  # 与 ROM 里厂商 .ko 的 vermagic 完全一致，不能改。
   LOCALVERSION_SUFFIX: '-Ikun-KirinNova'
-  # 内核里编进去的 KSU_VERSION。管理器有最低版本要求，低于它的内核会被判定为
-  # “不可用/版本过低”，表现就是刷完以后管理器看不到 root。
   KSU_VER: '35138'
 
 jobs:
@@ -130,7 +119,6 @@ jobs:
           git clone --depth 1 -b "$NOVA_REF" -q "$NOVA_URL" KernelSU
           ( cd KernelSU && git log -1 --format='SukiSU-Nova commit: %H %s' )
 
-          # 4.19 兼容 shim：只在老布局（有 kernel_includes.h）里有意义
           KINC=KernelSU/kernel/kernel_includes.h
           if [ -f "$KINC" ]; then
             sed -i 's|^#include <linux/static_call.h>$|#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n#include <linux/static_call.h>\n#endif|' "$KINC"
@@ -144,7 +132,6 @@ jobs:
               printf '#endif\n#define KSU_COMPAT_NOFAULT_STRNCPY 1\n' >> "$KINC"
             fi
           fi
-          # KPM 关闭时这个文件也会被编译，access_ok 在 4.19 是 3 参
           if [ -f KernelSU/kernel/extension/kpm/kpm.c ]; then
             sed -i 's|if (!access_ok(u64_to_user_ptr(cmd.result_code), sizeof(result))) return -EFAULT;|if (!access_ok(VERIFY_WRITE, u64_to_user_ptr(cmd.result_code), sizeof(result))) return -EFAULT;|' KernelSU/kernel/extension/kpm/kpm.c
           fi
@@ -153,10 +140,6 @@ jobs:
           grep -q 'kernelsu' drivers/Makefile || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
           grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '/endmenu/i\source "drivers/kernelsu/Kconfig"' drivers/Kconfig
 
-      # 版本号必须在“真正被编译进 C 的那一行”上改。
-      # builtin 的 in-tree 构建走 kernel/Kbuild + kernel/kbuild-config/version.mk，
-      # 改 kernel/Makefile 是无效的（kbuild 优先用 Kbuild），上次 novaFix 就是这么
-      # 静默失败、内核还在自报 30007 的。
       - name: Force KSU version
         if: matrix.variant != 'vanilla'
         run: |
@@ -190,9 +173,6 @@ jobs:
           grep -rn -- '-DKSU_VERSION' KernelSU/kernel | head -5
           grep -rq -- "-DKSU_VERSION=${KSU_VER}" KernelSU/kernel || { echo 'ERROR: version force failed'; exit 1; }
 
-      # 把旧 SukiSU-Ultra 的 hook 整段替换成 Nova 需要的那几个。
-      # CONFIG_KSU_SUSFS=y 时 Nova 自己的 hook 后端（syscall table / branch link /
-      # kprobe）全部编掉，内核源码里的内联回调是唯一入口，缺一个就少一条通路。
       - name: Apply KSU inline hooks
         if: matrix.variant != 'vanilla'
         run: |
@@ -206,8 +186,6 @@ jobs:
           grep -n 'ksu_handle_setresuid' kernel/sys.c
           grep -n 'ksu_handle_execveat' fs/exec.c
 
-          # 和 SukiSU 源码对一遍 ABI：CONFIG_KSU_SUSFS=y 时内核侧只需要这三类回调，
-          # 上游一改签名这里就立刻失败，而不是等链接/开机才发现 root 没了。
           echo '--- KSU ABI contract ---'
           grep -Fq 'DEFINE_STATIC_KEY_TRUE(ksu_su_compat_enabled)' KernelSU/kernel/feature/sucompat.c \
             || { echo 'ERROR: ksu_su_compat_enabled ABI changed'; exit 1; }
@@ -253,7 +231,6 @@ jobs:
 
           make $MAKE_ARGS -j$(nproc) ${DEVICE}_defconfig
 
-          # ---- MIUI 配置块（照抄 liyafe build.sh MIUI 段，顺序一致）----
           scripts/config --file out/.config \
             --set-str STATIC_USERMODEHELPER_PATH /system/bin/micd \
             -e PERF_CRITICAL_RT_TASK \
@@ -280,7 +257,6 @@ jobs:
             -e MI_RECLAIM \
             -e RTMM
 
-          # ---- KernelSU ----
           KSU_FEATURES="-e KSU -d KPM -d KSU_DEBUG \
               -e KSU_LSM_SECURITY_HOOKS \
               -e KSU_FEATURE_ADBROOT \
@@ -367,7 +343,6 @@ jobs:
           fi
 
           if [ "${{ steps.v.outputs.builtin }}" = "1" ]; then
-            # builtin 才有这几条横幅
             grep -q 'KERNEL_TYPE: Non-GKI' build.log        || { echo 'ERROR: not non-GKI'; exit 1; }
             grep -q 'using SUSFS_INLINE_HOOK' build.log     || { echo 'ERROR: not SUSFS inline hook'; exit 1; }
             grep -q 'SUSFS_VERSION: v2.4.0' build.log       || { echo 'ERROR: susfs version is not 2.4.0'; exit 1; }
@@ -380,9 +355,6 @@ jobs:
         run: |
           cd "$KERNEL_SOURCE"
           KREL=$(strings out/arch/arm64/boot/Image | grep -m1 -o 'Linux version [^ ]*' | awk '{print $3}')
-          # AK3 骨架：只换 Image。dtb / dtbo.img 不再随包（zip 里原来那两份是
-          # AstideLabs 那套留下的静态文件，不是本项目编出来的，会盖掉 ROM 自己的
-          # dtb 并把 dtbo 分区写成一个陌生镜像）。
           AK3="$GITHUB_WORKSPACE/ak3"
 
           rm -rf "$AK3/kernels"
@@ -393,14 +365,12 @@ jobs:
           chmod 755 "$AK3/anykernel.sh"
           chmod 644 "$AK3/kernels/miui/Image"
 
-          # 构建当天日期（按北京时间，避免 UTC 在凌晨把 12 号写成 11 号）
           BUILD_DATE=$(TZ=Asia/Shanghai date +%Y%m%d)
           case "${{ matrix.variant }}" in
             SukiSU) VARIANT_NAME="SukiSU-Nova-SUSFS" ;;
             *)      VARIANT_NAME="Vanilla" ;;
           esac
           ZIP="Kernel_MIUI_${DEVICE}_${VARIANT_NAME}_${BUILD_DATE}_${KSU_VER}_anykernel3.zip"
-          # 附件名跟压缩包名保持一致（去掉 .zip）
           echo "ARTIFACT_NAME=${ZIP%.zip}" >> "$GITHUB_ENV"
           rm -f "$GITHUB_WORKSPACE/$ZIP" "$GITHUB_WORKSPACE/$ZIP.sha256"
           ( cd "$AK3" && zip -r -X "$GITHUB_WORKSPACE/$ZIP" . >/dev/null )
