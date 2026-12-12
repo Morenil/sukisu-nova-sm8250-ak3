@@ -1,5 +1,5 @@
 diff --git a/kernel/core/boot.c b/kernel/core/boot.c
-index 48caa08..ffac1dc 100644
+index 48caa08..c6d97f3 100644
 --- a/kernel/core/boot.c
 +++ b/kernel/core/boot.c
 @@ -66,6 +66,64 @@ static inline void ksu_print_build_info(void)
@@ -18,6 +18,8 @@ index 48caa08..ffac1dc 100644
 +extern uid_t ksu_manager_appid;
 +extern struct static_key_true ksu_su_compat_enabled;
 +
++static void ksu_boot_crown_fn(struct work_struct *w);
++static DECLARE_DELAYED_WORK(ksu_boot_crown_work, ksu_boot_crown_fn);
 +static int ksu_boot_crown_tries;
 +
 +/* This tree has no init.rc read hook (the in-tree vfs_read call sites are
@@ -40,8 +42,6 @@ index 48caa08..ffac1dc 100644
 +	if (ksu_manager_appid == (uid_t)-1 && ksu_boot_crown_tries < 8)
 +		schedule_delayed_work(&ksu_boot_crown_work, 15 * HZ);
 +}
-+
-+static DECLARE_DELAYED_WORK(ksu_boot_crown_work, ksu_boot_crown_fn);
 +
 +static int ksu_probe_show(struct seq_file *m, void *v)
 +{
