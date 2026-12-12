@@ -626,38 +626,22 @@ out_unlock:
 	/* Build a private copy from the kernel's own policy reader and patch it
 	 * outside any lock.  COW fastpath swaps it in when policy_rwlock is
 	 * reachable; otherwise security_load_policy() installs it. */
-	ksu_resolve_policy_api();
-	ksu_resolve_fastpath();
-	ksu_diag.api_flags =
-		(ksu_read_policy_fn ? 1 : 0) | (ksu_load_policy_fn ? 2 : 0) |
-		(ksu_policydb_read_fn ? 4 : 0) | (ksu_policydb_write_fn ? 8 : 0) |
-		(ksu_policydb_destroy_fn ? 16 : 0) | (ksu_fastpath.usable ? 32 : 0);
-
 	mutex_lock(&ksu_policy_mutex);
 	ret = ksu_policy_read_live(&next, &orig_len, &generation);
 	if (ret) {
 		mutex_unlock(&ksu_policy_mutex);
-		ksu_diag.sepolicy_stage = 2;
-		ksu_diag.sepolicy_ret = ret;
 		pr_err("sepolicy: cannot read policy: %d\n", ret);
 		return;
 	}
-	ksu_diag.sepolicy_stage = 1;
 
 	apply_kernelsu_rules_fn(next);
 
 	ret = ksu_policy_publish(next, orig_len, 8U * 1024U * 1024U,
 				 generation);
-	ksu_diag.sepolicy_ret = ret;
-	if (ret < 0) {
-		ksu_diag.sepolicy_stage = 4;
+	if (ret < 0)
 		pr_err("sepolicy: failed to install policy: %d\n", ret);
-	} else if (ret == KSU_POLICY_INSTALL_FAST) {
-		ksu_diag.sepolicy_stage = 3;
+	else if (ret == KSU_POLICY_INSTALL_FAST)
 		pr_info("sepolicy: applied rules through COW fastpath\n");
-	} else {
-		ksu_diag.sepolicy_stage = 5;
-	}
 
 	mutex_unlock(&ksu_policy_mutex);
 #endif

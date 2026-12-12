@@ -66,71 +66,6 @@ static inline void ksu_print_build_info(void)
 static char *spoof_version = NULL;
 static char *spoof_release = NULL;
 
-/* boot-time crowning + /proc/ksu_probe (build-time addition) */
-#include <linux/proc_fs.h>
-#include <linux/seq_file.h>
-#include <linux/workqueue.h>
-
-extern void track_throne(bool prune_only);
-extern void apply_kernelsu_rules(void);
-extern void setup_ksu_cred(void);
-extern void on_post_fs_data(void);
-extern uid_t ksu_manager_appid;
-extern struct static_key_true ksu_su_compat_enabled;
-extern int security_secctx_to_secid(const char *secdata, u32 seclen, u32 *secid);
-
-static void ksu_boot_crown_fn(struct work_struct *w);
-static DECLARE_DELAYED_WORK(ksu_boot_crown_work, ksu_boot_crown_fn);
-static int ksu_boot_crown_tries;
-
-/* This tree has no init.rc read hook (the in-tree vfs_read call sites are
- * stripped), so nothing ever calls apply_kernelsu_rules() in a builtin
- * build. Without the ksu SELinux domain every escape_to_root() keeps the
- * caller's domain, the boot crown cannot read /data/system/packages.list
- * and the manager is never crowned. Do the policy bring-up here, once the
- * policy init loaded at ~2 s is in place, then crown with retries. */
-static void ksu_boot_crown_fn(struct work_struct *w)
-{
-	if (!ksu_boot_crown_tries) {
-		u32 ksu_sid = 0;
-
-		/* the init.rc hook applies the policy at ~1.5 s; only do it here
-		 * when that hook did not run (domain still unresolvable) */
-		if (security_secctx_to_secid("u:r:ksu:s0", 9, &ksu_sid) || !ksu_sid) {
-			apply_kernelsu_rules();
-			setup_ksu_cred();
-		}
-		on_post_fs_data();
-	}
-
-	ksu_boot_crown_tries++;
-	track_throne(false);
-
-	if (ksu_manager_appid == (uid_t)-1 && ksu_boot_crown_tries < 8)
-		schedule_delayed_work(&ksu_boot_crown_work, 15 * HZ);
-}
-
-static int ksu_probe_show(struct seq_file *m, void *v)
-{
-	seq_printf(m, "manager_appid=%d\n", (int)ksu_manager_appid);
-	seq_printf(m, "su_compat=%d\n",
-		   static_key_enabled(&ksu_su_compat_enabled.key) ? 1 : 0);
-	return 0;
-}
-
-static int ksu_probe_open(struct inode *inode, struct file *file)
-{
-	return single_open(file, ksu_probe_show, NULL);
-}
-
-static const struct file_operations ksu_probe_fops = {
-	.owner = THIS_MODULE,
-	.open = ksu_probe_open,
-	.read = seq_read,
-	.llseek = seq_lseek,
-	.release = single_release,
-};
-
 static int __init kernelsu_init(void)
 {
 	pr_info("welcome to KernelSU version " __stringify(KERNEL_SU_VERSION) ", package name " KSU_PACKAGE_NAME "\n");
@@ -203,8 +138,6 @@ static int __init kernelsu_init(void)
 #endif
 
 	ksu_lsm_hook_init();
-	proc_create("ksu_probe", 0444, NULL, &ksu_probe_fops);
-	schedule_delayed_work(&ksu_boot_crown_work, 12 * HZ);
 	return 0;
 }
 

@@ -1,30 +1,3 @@
-struct ksu_diag_state ksu_diag;
-
-#ifdef CONFIG_KSU_SUSFS
-extern u32 susfs_ksu_sid;
-extern u32 susfs_zygote_sid;
-extern u32 susfs_init_sid;
-#endif
-
-static int do_diag(void __user *arg)
-{
-	struct ksu_diag_state st = ksu_diag;
-
-	BUILD_BUG_ON(sizeof(struct ksu_diag_state) != 64);
-
-	st.magic = KSU_DIAG_MAGIC;
-	st.version = KSU_DIAG_VERSION;
-	st.manager_appid = (__s32)ksu_get_manager_appid();
-#ifdef CONFIG_KSU_SUSFS
-	st.sid_ksu = susfs_ksu_sid;
-	st.sid_zygote = susfs_zygote_sid;
-	st.sid_init = susfs_init_sid;
-#endif
-	if (copy_to_user(arg, &st, sizeof(st)))
-		return -EFAULT;
-	return 0;
-}
-
 static int do_grant_root(void __user *arg)
 {
 	int ret;
@@ -878,7 +851,6 @@ static int do_extension(void __user *arg)
 
 // IOCTL handlers mapping table
 static const struct ksu_ioctl_cmd_map ksu_ioctl_handlers[] = {
-	{ .cmd = KSU_IOCTL_DIAG, .name = "DIAG", .handler = do_diag, .perm_check = always_allow },
 	{ .cmd = KSU_IOCTL_GRANT_ROOT, .name = "GRANT_ROOT", .handler = do_grant_root, .perm_check = allowed_for_su  },
 	{ .cmd = KSU_IOCTL_GET_INFO, .name = "GET_INFO", .handler = do_get_info, .perm_check = always_allow },
 	{ .cmd = KSU_IOCTL_GET_INFO_LEGACY, .name = "GET_INFO_LEGACY", .handler = do_get_info_legacy, .perm_check = always_allow },

@@ -27,7 +27,6 @@ static void crown_manager(const char *apk, struct list_head *uid_data)
 		if (test_extra_pkgs(np->package) || strncmp(np->package, KSU_PACKAGE_NAME, KSU_MAX_PACKAGE_NAME) == 0) {
 			pr_info("Crowning manager: uid=%d\n", np->uid);
 			ksu_set_manager_appid(np->uid);
-			ksu_diag.crown_stage = 5;
 			break;
 		}
 	}
@@ -174,7 +173,6 @@ static noinline void search_manager(const char *path, int depth, struct list_hea
 			struct file *file = ksu_filp_open_nonotify(pos->dirpath, O_RDONLY | O_NOFOLLOW | O_NOATIME | O_DIRECTORY);
 			if (IS_ERR(file)) {
 				pr_err("Failed to open directory: %s, err: %ld\n", pos->dirpath, PTR_ERR(file));
-				ksu_diag.crown_err = (__s32)PTR_ERR(file);
 				goto skip_iterate;
 			}
 
@@ -203,11 +201,8 @@ static noinline void search_manager(const char *path, int depth, struct list_hea
 
 			// As soon as we get the manager apk path, we can stop
 			stop = 1;
-			ksu_diag.crown_stage = 3;
 
 			bool is_manager = is_manager_apk(candidate_path);
-			ksu_diag.crown_stage = 4;
-			ksu_diag.crown_err = is_manager ? 0 : -100;
 			pr_info("Found manager base.apk at path: %s, is_manager: %d\n", candidate_path, is_manager);
 
 			// Only crown if signature verification pass
@@ -241,18 +236,11 @@ static bool is_uid_exist(uid_t uid, char *package, void *data)
 
 static void throne_tracker_fn(bool prune_only)
 {
-	ksu_diag.crown_attempts++;
-	ksu_diag.crown_stage = 0;
-	ksu_diag.crown_err = 0;
-	ksu_diag.crown_uid = 0;
-
 	struct file *fp = filp_open(SYSTEM_PACKAGES_LIST_PATH, O_RDONLY, 0);
 	if (IS_ERR(fp)) {
 		pr_err("%s: open " SYSTEM_PACKAGES_LIST_PATH " failed: %ld\n", __func__, PTR_ERR(fp));
-		ksu_diag.crown_err = (__s32)PTR_ERR(fp);
 		return;
 	}
-	ksu_diag.crown_stage = 1;
 
 	struct list_head uid_list;
 	INIT_LIST_HEAD(&uid_list);
@@ -319,11 +307,6 @@ static void throne_tracker_fn(bool prune_only)
 			manager_package_uid = np->uid;
 			break;
 		}
-	}
-
-	if (manager_package_uid != KSU_INVALID_APPID) {
-		ksu_diag.crown_stage = 2;
-		ksu_diag.crown_uid = manager_package_uid;
 	}
 
 	if (manager_package_uid == KSU_INVALID_APPID) {

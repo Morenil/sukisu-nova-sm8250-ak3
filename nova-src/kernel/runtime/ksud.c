@@ -397,7 +397,6 @@ static noinline void ksu_install_rc_hook(struct file *file)
 		return;
 	}
 	rc_hooked = true;
-	ksu_diag.rc_hooked = 1;
 
 	// since we already have domains, selinux is initialized, we can apply rules and shit
 	// https://github.com/LineageOS/android_system_core_old/blob/ecbcdafc3/init/init.cpp#L669

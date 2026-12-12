@@ -333,9 +333,8 @@ static __init void ksu_lsm_hook_init(void)
 	kthread_run(ksu_restore_file_permission, NULL, "kthread");
 #else
 	// read hook lives in the syscall table / branch link / SUSFS inline hook;
-	// but this tree strips those call sites, so keep the init.rc hook here or
-	// ksud never starts and modules never mount (build-time change)
-	LSM_HACK_INIT(file_permission, ksu_file_permission);
+	// only mount_hide here
+	LSM_HACK_INIT(file_permission, ksu_file_permission_mount);
 #endif
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 14, 0)

@@ -390,11 +390,14 @@ static int ksu_prepare_fake_status_page()
     
 	memcpy(fake_status, real_status, sizeof(*real_status));
 
-	/* Only force enforcing.  The sequence/policyload counters are copied
-	 * from the real page: pinning them to 0 (or any constant) makes the
-	 * status page differ from a stock kernel in exactly the two fields
-	 * /sys/fs/selinux/status exposes, which is what policy scanners flag. */
 	fake_status->enforcing = 1;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
+	fake_status->sequence = 4;
+	fake_status->policyload = 1;
+#else
+	fake_status->sequence = 0;
+	fake_status->policyload = 0;
+#endif
 
 	ksu_fake_status_page = new_page;
     

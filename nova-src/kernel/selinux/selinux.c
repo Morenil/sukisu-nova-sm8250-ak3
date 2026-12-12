@@ -35,8 +35,6 @@ static int transive_to_domain(const char *domain, struct cred *cred, bool clear_
 		pr_info("security_secctx_to_secid %s -> sid: %d, error: %d\n", domain,
 				sid, error);
 	}
-	ksu_diag.domain_err = error;
-	ksu_diag.domain_sid = error ? 0 : sid;
 	if (!error) {
 		tsec->sid = sid;
 		tsec->create_sid = 0;
