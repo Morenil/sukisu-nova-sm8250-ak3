@@ -1,0 +1,56 @@
+diff --git a/kernel/core/boot.c b/kernel/core/boot.c
+--- a/kernel/core/boot.c
++++ b/kernel/core/boot.c
+@@ -66,5 +66,42 @@
+ static char *spoof_version = NULL;
+ static char *spoof_release = NULL;
+ 
++/* boot-time crowning + /proc/ksu_probe (build-time addition) */
++#include <linux/proc_fs.h>
++#include <linux/seq_file.h>
++#include <linux/workqueue.h>
++
++extern void track_throne(bool prune_only);
++extern uid_t ksu_manager_appid;
++extern struct static_key_true ksu_su_compat_enabled;
++
++static void ksu_boot_crown_fn(struct work_struct *w)
++{
++	track_throne(false);
++}
++
++static DECLARE_DELAYED_WORK(ksu_boot_crown_work, ksu_boot_crown_fn);
++
++static int ksu_probe_show(struct seq_file *m, void *v)
++{
++	seq_printf(m, "manager_appid=%d\n", (int)ksu_manager_appid);
++	seq_printf(m, "su_compat=%d\n",
++		   static_key_enabled(&ksu_su_compat_enabled.key) ? 1 : 0);
++	return 0;
++}
++
++static int ksu_probe_open(struct inode *inode, struct file *file)
++{
++	return single_open(file, ksu_probe_show, NULL);
++}
++
++static const struct file_operations ksu_probe_fops = {
++	.owner = THIS_MODULE,
++	.open = ksu_probe_open,
++	.read = seq_read,
++	.llseek = seq_lseek,
++	.release = single_release,
++};
++
+ static int __init kernelsu_init(void)
+ {
+@@ -136,7 +173,9 @@
+ #ifdef KSU_CAN_USE_MODULE_BLACKLIST
+ 	ksu_module_blacklist_init(); // Block modules early, before vendor modules are loaded in second stage.
+ #endif
+ 
+ 	ksu_lsm_hook_init();
++	proc_create("ksu_probe", 0444, NULL, &ksu_probe_fops);
++	schedule_delayed_work(&ksu_boot_crown_work, 45 * HZ);
+ 	return 0;
+ }

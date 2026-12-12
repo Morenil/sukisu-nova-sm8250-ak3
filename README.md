@@ -75,6 +75,29 @@ builtin 的 in-tree 构建走 `kernel/Kbuild` + `kernel/kbuild-config/version.mk
   会覆盖 ROM 自己的 dtb、并往 dtbo 分区写一个陌生镜像），
   boot.img 原有的 dtb 由 `magiskboot` 原样保留。
 
+### 4. 管理器“加冕”是事件驱动的，可能永远不触发
+
+源码里 `ksu_throne_tracker_init()` 是空函数，给管理器设置 `ksu_manager_appid`
+只有两个触发点：
+
+- `on_boot_completed()`：要 `/data/adb/ksud` 正常跑完 boot-completed；
+- `pkg_observer`：`/data/system/packages.list` 被重写（LSM `inode_rename` 钩子）。
+
+两者都没发生时，内核永远不认管理器 → 管理器拿不到 `[ksu_driver]` fd →
+一直显示“未安装”。
+
+现在加了 `susfs/ksu-boot-crown.patch`：开机 45 秒后主动调一次
+`track_throne(false)`，不依赖 ksud 和 rename 事件，自己扫 `/data/app` 并加冕。
+同时注册 `/proc/ksu_probe`（0444）：
+
+```
+manager_appid=<uid 或 -1>
+su_compat=1
+```
+
+`manager_appid=-1` 表示还没加冕；等于管理器 uid 就是认到了。
+注意加冕之后要**重新打开一次管理器**，fd 是在进程启动时装的。
+
 ## 怎么用
 
 1. Actions → `Build munch MIUI kernel` → **Run workflow**

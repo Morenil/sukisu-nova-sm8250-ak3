@@ -198,6 +198,12 @@ jobs:
           grep -Fq 'int ksu_handle_setresuid(uid_t ruid, uid_t euid, uid_t suid)' KernelSU/kernel/hook/setuid_hook.c \
             || { echo 'ERROR: ksu_handle_setresuid ABI changed'; exit 1; }
 
+          git -C KernelSU apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/ksu-boot-crown.patch"
+          grep -q 'ksu_boot_crown_work' KernelSU/kernel/core/boot.c \
+            || { echo 'ERROR: boot-crown patch not applied'; exit 1; }
+          grep -q 'ksu_probe_fops' KernelSU/kernel/core/boot.c \
+            || { echo 'ERROR: probe patch not applied'; exit 1; }
+
       - name: Apply SUSFS 2.4.0 (strip 1.5.7 leftovers + install 2.4.0)
         if: matrix.variant != 'vanilla'
         run: |
