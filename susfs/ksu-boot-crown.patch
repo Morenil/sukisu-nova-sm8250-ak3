@@ -1,7 +1,8 @@
 diff --git a/kernel/core/boot.c b/kernel/core/boot.c
+index 48caa08..ffac1dc 100644
 --- a/kernel/core/boot.c
 +++ b/kernel/core/boot.c
-@@ -66,5 +66,42 @@
+@@ -66,6 +66,64 @@ static inline void ksu_print_build_info(void)
  static char *spoof_version = NULL;
  static char *spoof_release = NULL;
  
@@ -11,12 +12,33 @@ diff --git a/kernel/core/boot.c b/kernel/core/boot.c
 +#include <linux/workqueue.h>
 +
 +extern void track_throne(bool prune_only);
++extern void apply_kernelsu_rules(void);
++extern void setup_ksu_cred(void);
++extern void on_post_fs_data(void);
 +extern uid_t ksu_manager_appid;
 +extern struct static_key_true ksu_su_compat_enabled;
 +
++static int ksu_boot_crown_tries;
++
++/* This tree has no init.rc read hook (the in-tree vfs_read call sites are
++ * stripped), so nothing ever calls apply_kernelsu_rules() in a builtin
++ * build. Without the ksu SELinux domain every escape_to_root() keeps the
++ * caller's domain, the boot crown cannot read /data/system/packages.list
++ * and the manager is never crowned. Do the policy bring-up here, once the
++ * policy init loaded at ~2 s is in place, then crown with retries. */
 +static void ksu_boot_crown_fn(struct work_struct *w)
 +{
++	if (!ksu_boot_crown_tries) {
++		apply_kernelsu_rules();
++		setup_ksu_cred();
++		on_post_fs_data();
++	}
++
++	ksu_boot_crown_tries++;
 +	track_throne(false);
++
++	if (ksu_manager_appid == (uid_t)-1 && ksu_boot_crown_tries < 8)
++		schedule_delayed_work(&ksu_boot_crown_work, 15 * HZ);
 +}
 +
 +static DECLARE_DELAYED_WORK(ksu_boot_crown_work, ksu_boot_crown_fn);
@@ -44,13 +66,13 @@ diff --git a/kernel/core/boot.c b/kernel/core/boot.c
 +
  static int __init kernelsu_init(void)
  {
-@@ -136,7 +173,9 @@
- #ifdef KSU_CAN_USE_MODULE_BLACKLIST
- 	ksu_module_blacklist_init(); // Block modules early, before vendor modules are loaded in second stage.
+ 	pr_info("welcome to KernelSU version " __stringify(KERNEL_SU_VERSION) ", package name " KSU_PACKAGE_NAME "\n");
+@@ -138,6 +196,8 @@ static int __init kernelsu_init(void)
  #endif
  
  	ksu_lsm_hook_init();
 +	proc_create("ksu_probe", 0444, NULL, &ksu_probe_fops);
-+	schedule_delayed_work(&ksu_boot_crown_work, 45 * HZ);
++	schedule_delayed_work(&ksu_boot_crown_work, 12 * HZ);
  	return 0;
  }
+ 
