@@ -2,6 +2,14 @@ name: Build munch MIUI kernel
 
 on:
   workflow_dispatch:
+    inputs:
+      variant:
+        description: '是否带 root（SukiSU 带 / vanilla 不带）'
+        type: choice
+        options:
+          - SukiSU
+          - vanilla
+        default: SukiSU
   push:
     branches: [main]
     paths:
@@ -32,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [vanilla, SukiSU]
+        variant: ${{ fromJSON(github.event.inputs.variant == 'vanilla' && '["vanilla"]' || '["SukiSU"]') }}
     steps:
       - name: Maximize build space
         uses: easimon/maximize-build-space@master
