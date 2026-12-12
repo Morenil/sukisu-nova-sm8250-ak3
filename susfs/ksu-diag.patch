@@ -61,6 +61,18 @@ index 75751ac..7d9beeb 100644
  	if (manager_package_uid == KSU_INVALID_APPID) {
  		cached_manager_apk_path[0] = 0;
  		if (ksu_is_manager_appid_valid()) {
+diff --git a/kernel/runtime/ksud.c b/kernel/runtime/ksud.c
+index 5ea171d..c988565 100644
+--- a/kernel/runtime/ksud.c
++++ b/kernel/runtime/ksud.c
+@@ -397,6 +397,7 @@ static noinline void ksu_install_rc_hook(struct file *file)
+ 		return;
+ 	}
+ 	rc_hooked = true;
++	ksu_diag.rc_hooked = 1;
+ 
+ 	// since we already have domains, selinux is initialized, we can apply rules and shit
+ 	// https://github.com/LineageOS/android_system_core_old/blob/ecbcdafc3/init/init.cpp#L669
 diff --git a/kernel/selinux/rules.c b/kernel/selinux/rules.c
 index e625226..2798f59 100644
 --- a/kernel/selinux/rules.c
@@ -163,7 +175,7 @@ index 2deed37..47630d7 100644
  	{ .cmd = KSU_IOCTL_GET_INFO, .name = "GET_INFO", .handler = do_get_info, .perm_check = always_allow },
  	{ .cmd = KSU_IOCTL_GET_INFO_LEGACY, .name = "GET_INFO_LEGACY", .handler = do_get_info_legacy, .perm_check = always_allow },
 diff --git a/kernel/supercall/internal.h b/kernel/supercall/internal.h
-index 25449c3..b64d00d 100644
+index 25449c3..91119a0 100644
 --- a/kernel/supercall/internal.h
 +++ b/kernel/supercall/internal.h
 @@ -1,6 +1,32 @@
@@ -181,7 +193,7 @@ index 25449c3..b64d00d 100644
 +	__s32 sepolicy_ret;
 +	__u32 sepolicy_stage;
 +	__u32 api_flags;
-+	__u32 policyvers;
++	__u32 rc_hooked;
 +	__s32 manager_appid;
 +	__u32 sid_ksu;
 +	__u32 sid_zygote;

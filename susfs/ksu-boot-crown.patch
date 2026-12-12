@@ -1,8 +1,8 @@
 diff --git a/kernel/core/boot.c b/kernel/core/boot.c
-index 48caa08..c6d97f3 100644
+index 48caa08..6c807d1 100644
 --- a/kernel/core/boot.c
 +++ b/kernel/core/boot.c
-@@ -66,6 +66,64 @@ static inline void ksu_print_build_info(void)
+@@ -66,6 +66,71 @@ static inline void ksu_print_build_info(void)
  static char *spoof_version = NULL;
  static char *spoof_release = NULL;
  
@@ -17,6 +17,7 @@ index 48caa08..c6d97f3 100644
 +extern void on_post_fs_data(void);
 +extern uid_t ksu_manager_appid;
 +extern struct static_key_true ksu_su_compat_enabled;
++extern int security_secctx_to_secid(const char *secdata, u32 seclen, u32 *secid);
 +
 +static void ksu_boot_crown_fn(struct work_struct *w);
 +static DECLARE_DELAYED_WORK(ksu_boot_crown_work, ksu_boot_crown_fn);
@@ -31,8 +32,14 @@ index 48caa08..c6d97f3 100644
 +static void ksu_boot_crown_fn(struct work_struct *w)
 +{
 +	if (!ksu_boot_crown_tries) {
-+		apply_kernelsu_rules();
-+		setup_ksu_cred();
++		u32 ksu_sid = 0;
++
++		/* the init.rc hook applies the policy at ~1.5 s; only do it here
++		 * when that hook did not run (domain still unresolvable) */
++		if (security_secctx_to_secid("u:r:ksu:s0", 9, &ksu_sid) || !ksu_sid) {
++			apply_kernelsu_rules();
++			setup_ksu_cred();
++		}
 +		on_post_fs_data();
 +	}
 +
@@ -67,7 +74,7 @@ index 48caa08..c6d97f3 100644
  static int __init kernelsu_init(void)
  {
  	pr_info("welcome to KernelSU version " __stringify(KERNEL_SU_VERSION) ", package name " KSU_PACKAGE_NAME "\n");
-@@ -138,6 +196,8 @@ static int __init kernelsu_init(void)
+@@ -138,6 +203,8 @@ static int __init kernelsu_init(void)
  #endif
  
  	ksu_lsm_hook_init();
@@ -76,3 +83,19 @@ index 48caa08..c6d97f3 100644
  	return 0;
  }
  
+diff --git a/kernel/hook/lsm/list.c b/kernel/hook/lsm/list.c
+index a64148c..3674bd5 100644
+--- a/kernel/hook/lsm/list.c
++++ b/kernel/hook/lsm/list.c
+@@ -333,8 +333,9 @@ static __init void ksu_lsm_hook_init(void)
+ 	kthread_run(ksu_restore_file_permission, NULL, "kthread");
+ #else
+ 	// read hook lives in the syscall table / branch link / SUSFS inline hook;
+-	// only mount_hide here
+-	LSM_HACK_INIT(file_permission, ksu_file_permission_mount);
++	// but this tree strips those call sites, so keep the init.rc hook here or
++	// ksud never starts and modules never mount (build-time change)
++	LSM_HACK_INIT(file_permission, ksu_file_permission);
+ #endif
+ 
+ #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 14, 0)
