@@ -116,7 +116,17 @@ jobs:
           NOVA_URL="${{ steps.v.outputs.url }}"
           NOVA_REF="${{ steps.v.outputs.ref }}"
           echo "Nova source: $NOVA_URL @ $NOVA_REF"
-          git clone --depth 1 -b "$NOVA_REF" -q "$NOVA_URL" KernelSU
+          # 优先取上游最新驱动；上游不可达（Gitea 504）时用仓库内置的 nova-src 兜底
+          rm -rf KernelSU
+          if git clone --depth 1 -b "$NOVA_REF" -q "$NOVA_URL" KernelSU 2>/dev/null \
+             && [ -f KernelSU/kernel/core/boot.c ]; then
+            echo "driver: fetched from $NOVA_URL @ $NOVA_REF"
+          else
+            echo "driver: upstream unavailable, using vendored nova-src"
+            rm -rf KernelSU
+            cp -r "$GITHUB_WORKSPACE/nova-src" KernelSU
+          fi
+          [ -f KernelSU/kernel/core/boot.c ] || { echo 'ERROR: no usable driver source'; exit 1; }
           ( cd KernelSU && git log -1 --format='SukiSU-Nova commit: %H %s' )
 
           KINC=KernelSU/kernel/kernel_includes.h
@@ -199,6 +209,7 @@ jobs:
             || { echo 'ERROR: ksu_handle_setresuid ABI changed'; exit 1; }
 
           git -C KernelSU apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/ksu-boot-crown.patch"
+          git -C KernelSU apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/ksu-selinux-status.patch"
           grep -q 'ksu_boot_crown_work' KernelSU/kernel/core/boot.c \
             || { echo 'ERROR: boot-crown patch not applied'; exit 1; }
           grep -q 'ksu_probe_fops' KernelSU/kernel/core/boot.c \
