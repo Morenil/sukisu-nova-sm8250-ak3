@@ -36,30 +36,6 @@
 
 **刷之前**：先备份 boot 分区（或留一份能开机的旧包），A/B 机型确认当前槽位。
 
-## 这个分支修了什么（`fix/root-detect`）
-
-之前刷完内核，管理器一直显示「未安装」、模块也不生效。根因是两条内核侧的钩子被剥离后没有补回，已在本分支修复：
-
-| 问题 | 根因 | 修法 |
-|---|---|---|
-| 管理器识别不到 root | 内联构建里没有任何路径调用 `apply_kernelsu_rules()`，SELinux 策略里没有 `u:r:ksu:s0`，提权只换 uid 不换域，加冕线程读不到 `/data/system/packages.list`（EACCES） | 恢复 init.rc 读取钩子触发策略注入；再加 12 秒兜底注入 + 每 15 秒重试加冕 |
-| 重启后模块不生效 | `CONFIG_KSU_SUSFS` 下 `file_permission` 只装了 mount-hide，init.rc 钩子被跳过，`ksud` 从不启动 | 该分支同样安装带 rc 钩子的 `ksu_file_permission`，ksud 开机正常跑 post-fs-data / services |
-| 排查困难 | 内核日志读不到 | 新增 `KSU_IOCTL_DIAG`（always_allow）诊断命令，可读策略注入阶段、加冕进度、SELinux SID、各钩子符号解析情况 |
-
-## 目录结构
-
-```
-ak3/                  AnyKernel3 打包模板（anykernel.sh、tools、META-INF）
-miui/                 MIUI 显示相关 DTS 补丁脚本
-susfs/                SUSFS / KSU 内核侧补丁与剥离脚本
-  strip-1.5.7.js      删除树内旧 KSU/SUSFS 集成
-  susfs-*.patch       SUSFS 本体
-  ksu-*-hook.patch    execve / setresuid / reboot 内联回调
-  ksu-boot-crown.patch 开机策略注入 + 加冕 + init.rc 钩子开关
-  ksu-diag.patch      KSU_IOCTL_DIAG 诊断命令
-.github/workflows/build.yml  构建流水线
-```
-
 ## 说明与限制
 
 - 只适用于 **munch / SM8250 / MIUI 14**，其它机型不要刷。
