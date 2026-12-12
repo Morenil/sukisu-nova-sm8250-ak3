@@ -204,6 +204,12 @@ jobs:
           grep -q 'ksu_probe_fops' KernelSU/kernel/core/boot.c \
             || { echo 'ERROR: probe patch not applied'; exit 1; }
 
+          git -C KernelSU apply -p1 --whitespace=nowarn --verbose "$GITHUB_WORKSPACE/susfs/ksu-diag.patch"
+          grep -q 'KSU_IOCTL_DIAG' KernelSU/kernel/supercall/dispatch.c \
+            || { echo 'ERROR: diag patch not applied'; exit 1; }
+          grep -q 'ksu_diag.sepolicy_stage' KernelSU/kernel/selinux/rules.c \
+            || { echo 'ERROR: diag instrumentation missing'; exit 1; }
+
       - name: Apply SUSFS 2.4.0 (strip 1.5.7 leftovers + install 2.4.0)
         if: matrix.variant != 'vanilla'
         run: |
