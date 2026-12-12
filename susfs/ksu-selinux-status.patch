@@ -1,15 +1,10 @@
 diff --git a/kernel/feature/selinux_hide.c b/kernel/feature/selinux_hide.c
-index 2ba02ef..56bdb99 100644
+index 2ba02ef..4e0ee27 100644
 --- a/kernel/feature/selinux_hide.c
 +++ b/kernel/feature/selinux_hide.c
-@@ -390,14 +390,11 @@ static int ksu_prepare_fake_status_page()
-     
+@@ -391,13 +391,9 @@ static int ksu_prepare_fake_status_page()
  	memcpy(fake_status, real_status, sizeof(*real_status));
  
-+	/* Only force enforcing.  The sequence/policyload counters are copied
-+	 * from the real page: pinning them to 0 (or any constant) makes the
-+	 * status page differ from a stock kernel in exactly the two fields
-+	 * /sys/fs/selinux/status exposes, which is what policy scanners flag. */
  	fake_status->enforcing = 1;
 -#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
 -	fake_status->sequence = 4;
@@ -18,6 +13,47 @@ index 2ba02ef..56bdb99 100644
 -	fake_status->sequence = 0;
 -	fake_status->policyload = 0;
 -#endif
++	/* sequence/policyload are refreshed from the live page on every open
++	 * (see ksu_refresh_fake_status): this page is built before init loads
++	 * the policy, so copying the counters here would copy zeroes. */
  
  	ksu_fake_status_page = new_page;
      
+@@ -445,6 +441,29 @@ void initialize_fake_status(void)
+ #endif // CONFIG_KSU_SUSFS
+ 
+ static int (*sel_open_handle_status_fn)(struct inode *inode, struct file *filp) __read_mostly = nullptr;
++/* Pull sequence/policyload (and enforcing) from the live status page so the
++ * fake page never carries counters that a stock kernel could not produce. */
++static void ksu_refresh_fake_status(void)
++{
++	struct page *real_page;
++	struct selinux_kernel_status *real_status, *fake_status;
++
++	if (unlikely(!ksu_fake_status_page))
++		return;
++
++	real_page = ksu_selinux_kernel_status_page();
++	if (!real_page || real_page == ksu_fake_status_page)
++		return;
++
++	real_status = page_address(real_page);
++	fake_status = page_address(ksu_fake_status_page);
++
++	fake_status->sequence = real_status->sequence;
++	fake_status->policyload = real_status->policyload;
++	fake_status->deny_unknown = real_status->deny_unknown;
++	fake_status->enforcing = 1;
++}
++
+ static __nocfi int ksu_sel_open_handle_status(struct inode *inode, struct file *filp)
+ {
+ 	if (unlikely(!ksu_selinux_hide_enabled))
+@@ -460,6 +479,7 @@ static __nocfi int ksu_sel_open_handle_status(struct inode *inode, struct file *
+ 	if (unlikely(!ksu_fake_status_page))
+ 		goto orig_page;
+ 
++	ksu_refresh_fake_status();
+ 	filp->private_data = ksu_fake_status_page;
+ 
+ 	pr_info("selinux_hide: sel_open_handle_status: served fake_page\n");
